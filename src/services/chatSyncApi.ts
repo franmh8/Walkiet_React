@@ -61,6 +61,12 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
   let supportsThreadPreferences = false;
   let preferenceRevision = 0;
   const mutedThreads = new Set<string>();
+  const applyMutedThreads = (data: any, version: number) => {
+    if(data.mutedThreadIds===undefined)return false;
+    if(!Array.isArray(data.mutedThreadIds)||data.mutedThreadIds.some((id:unknown)=>!peerId(id)))throw new Error('El servidor devolvió avisos silenciados inválidos.');
+    if(version===preferenceRevision){mutedThreads.clear();for(const id of data.mutedThreadIds)mutedThreads.add(id);}
+    return true;
+  };
   let legacyZone: string | undefined;
   // Por instancia autenticada: no compartir adjuntos entre cuentas/servidores.
   const mediaCache = new Map<string, string>();
@@ -134,17 +140,17 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
     isThreadMuted(id: string) { return mutedThreads.has(id); },
     async setThreadMuted(threadId: string, muted: boolean): Promise<void> {
       if (!supportsThreadPreferences) await this.listThreads();
-      if (!supportsThreadPreferences) throw new ChatApiError('Actualiza el servicio de chats y ejecuta la migración 013 para guardar los avisos de grupos.',503);
+      if (!supportsThreadPreferences) throw new ChatApiError('Actualiza los PHP del chat y ejecuta la migración 013 para guardar los avisos.',503);
       ++preferenceRevision;
       try {
         const result = await request<{thread_id:string;muted:boolean}>('thread_settings',{thread_id:threadId,muted},'POST');
-        if (result.thread_id!==threadId||result.muted!==muted) throw new Error('El servidor no confirmó el cambio de avisos del grupo.');
+        if (result.thread_id!==threadId||result.muted!==muted) throw new Error('El servidor no confirmó el cambio de avisos del chat.');
         if (muted) mutedThreads.add(threadId); else mutedThreads.delete(threadId);
       } finally { ++preferenceRevision; }
     },
-    async removeGroupChat(threadId:string):Promise<void> {
+    async removeChat(threadId:string):Promise<void> {
       if(!supportsThreadPreferences)await this.listThreads();
-      if(!supportsThreadPreferences)throw new ChatApiError('Actualiza el servicio de chats y ejecuta la migración 013 para eliminar el chat de tu lista.',503);
+      if(!supportsThreadPreferences)throw new ChatApiError('Actualiza los PHP del chat y ejecuta la migración 013 para eliminar el chat de tu lista.',503);
       const result=await request<{thread_id:string;hidden:boolean}>('hide_thread',{thread_id:threadId},'POST');
       if(result.thread_id!==threadId||result.hidden!==true)throw new Error('El servidor no confirmó la eliminación del chat.');
     },
@@ -156,7 +162,10 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
     get supportsIdempotentSend() { return supportsIdempotentSend; },
     async inbox(): Promise<ChatMessageDto[]> {
       const known=new Map(mediaCache);
-      return messages(await request('inbox',known.size?{known_media:[...known.keys()].join(',')}:{}),known);
+      const version=preferenceRevision;
+      const data=await request('inbox',known.size?{known_media:[...known.keys()].join(',')}:{});
+      applyMutedThreads(data,version);
+      return messages(data,known);
     },
     acknowledge(threadId: string, ids: string[], read=false): Promise<{read_recorded:boolean;seen_recorded:boolean}> {
       return request('receipts',{thread_id:threadId,message_ids:ids,read},'POST');
@@ -166,7 +175,7 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
       const data = await request<{ threads: ChatThreadDto[] }>('threads');
       supportsReceipts=Array.isArray((data as any).features)&&(data as any).features.includes('receipts');
       supportsMessageActions=Array.isArray((data as any).features)&&(data as any).features.includes('messageActions');
-      supportsThreadPreferences=Array.isArray((data as any).features)&&(data as any).features.includes('threadPreferences');
+      supportsThreadPreferences=Array.isArray((data as any).features)&&(data as any).features.includes('allThreadPreferences');
       supportsIdempotentSend=Array.isArray((data as any).features)&&(data as any).features.includes('idempotentSend');
       if (!Array.isArray(data.threads)) throw new Error('El servidor devolvió una lista de chats inválida.');
       const threads=data.threads.map((thread: any) => {
@@ -182,7 +191,7 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
           hasMessages: typeof thread.hasMessages === 'boolean' ? thread.hasMessages : Boolean(thread.lastMessageAt || thread.last_message_at || thread.lastMessageTime || thread.lastMessage),
           lastMessageAt: chatInstant({ sentAt: thread.lastMessageAt, created_at: thread.last_message_at, timestamp: thread.lastMessageTime, time_zone: thread.time_zone }, (data as any).time_zone || (data as any).timezone || legacyZone) };
       });
-      if(version===preferenceRevision){mutedThreads.clear();for(const thread of threads)if(thread.muted)mutedThreads.add(thread.id);}
+      if(!applyMutedThreads(data,version)&&version===preferenceRevision){for(const thread of threads){if(thread.muted)mutedThreads.add(thread.id);else mutedThreads.delete(thread.id);}}
       return threads;
     },
     async listMessages(threadId: string): Promise<ChatMessageDto[]> {

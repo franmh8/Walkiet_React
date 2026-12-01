@@ -111,15 +111,19 @@ icono para agregar a Inicio están incluidos en `public/assets/`.
 Si se reemplaza el logo original, regenerar los recursos con
 `npm run branding:assets` antes de sincronizar y compilar.
 
-## 6. Opciones de los chats de grupo
+<a id="6-opciones-de-los-chats-de-grupo"></a>
+## 6. Opciones de chats individuales y grupos
 
-En Chats, mantener presionado un grupo o deslizarlo hacia la derecha abre:
+En Chats, deslizar cualquier conversación hacia la izquierda descubre dos
+botones laterales: **Silenciar / Activar** y **Eliminar**. Deslizar hacia la
+derecha cierra el panel; solo una fila queda abierta. Mantener presionado o
+hacer clic derecho también abre las opciones del chat.
 
-- **Silenciar grupo / Activar avisos**: cambia los avisos y sonidos de ese chat
+- **Silenciar / Activar avisos**: cambia los avisos y sonidos de ese chat
   solo para la cuenta actual. Conserva mensajes y no leídos; no cambia el PTT.
 - **Eliminar chat**: pide confirmación y lo quita solo de esa lista. Conserva
-  el grupo, los miembros y el historial; vuelve a aparecer al llegar un mensaje
-  nuevo. Los demás participantes conservan su chat.
+  la conversación y el historial para los demás; vuelve a aparecer al llegar
+  un mensaje nuevo. En grupos se conserva también la membresía.
 
 Ambos ajustes se guardan en MySQL por cuenta y se comparten con sus dispositivos.
 Para habilitarlos en Alwaysdata:
@@ -133,6 +137,13 @@ Para habilitarlos en Alwaysdata:
    al mismo directorio del backend. Conservar el `conexion.php` del servidor.
 4. Recargar la app de desarrollo. Para una APK/IPA distribuida, generar e
    instalar su nueva versión. En web, publicar la compilación actualizada.
+   Si el iPhone usa la compilación independiente de Metro, reinstalar con
+   `npx expo run:ios --device --configuration Release` desde la raíz del proyecto.
+
+Si la migración 013 ya está instalada, no hace falta otra migración para admitir
+chats individuales. Sí hay que publicar las versiones actuales de
+`chat-thread-preferences.php` y `chat-sync.php`; el servidor anuncia esa
+compatibilidad y conserva los ajustes de grupos que ya estaban guardados.
 
 Sin los PHP y la migración, las opciones explican que el servicio necesita
 actualizarse; la app no anuncia cambios guardados ni oculta chats solo en memoria.

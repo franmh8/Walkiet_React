@@ -4,14 +4,14 @@ import type {Conversation} from '../NativeApp';
 import {DialogAction,TacticalDialog} from '../components/TacticalDialog';
 import {useAppTheme} from '../profile/AppTheme';
 
-export function GroupChatMenu({conversation,scope,onClose,onAction}:{
-  conversation:Conversation|null;scope:string;onClose:()=>void;
+export function ChatThreadMenu({conversation,scope,onClose,onAction,confirmDelete = false}:{
+  conversation:Conversation|null;scope:string;onClose:()=>void;confirmDelete?:boolean;
   onAction:(conversation:Conversation,action:'mute'|'hide',muted?:boolean)=>Promise<void>;
 }) {
   const {palette}=useAppTheme();
   const [confirmation,setConfirmation]=useState<'hide'|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
-  const running=useRef(false),active=useRef('');active.current=JSON.stringify([scope,conversation?.id]);
-  useEffect(()=>{setConfirmation(null);setBusy(false);setError(null);running.current=false;},[scope,conversation?.id]);
+  const running=useRef(false),active=useRef('');active.current=JSON.stringify([scope,conversation?.id,confirmDelete]);
+  useEffect(()=>{setConfirmation(confirmDelete?'hide':null);setBusy(false);setError(null);running.current=false;},[scope,conversation?.id,confirmDelete]);
   if(!conversation)return null;
   const execute=async(action:'mute'|'hide')=>{
     if(running.current)return;const version=active.current;running.current=true;setBusy(true);setError(null);
@@ -21,12 +21,12 @@ export function GroupChatMenu({conversation,scope,onClose,onAction}:{
   };
   return <TacticalDialog visible title={confirmation?'Eliminar chat de mi lista':conversation.name}
     tone={confirmation?'danger':'info'} busy={busy} onClose={()=>{if(!busy)onClose();}}
-    description={confirmation?'Se quitará de tu lista y volverá si llegan mensajes nuevos. Seguirás en el grupo.':undefined}>
+    description={confirmation?`Se quitará de tu lista y volverá si llegan mensajes nuevos.${conversation.type==='group'?' Seguirás en el grupo.':''}`:undefined}>
     {error&&<Text accessibilityRole="alert" style={{color:palette.danger}}>{error}</Text>}
     {confirmation?<DialogAction label="Eliminar chat" accessibilityLabel="Confirmar eliminación del chat" danger busy={busy} busyLabel="Eliminando…" onPress={()=>{void execute(confirmation);}}/>:<>
-      <DialogAction label={conversation.muted?'Activar avisos':'Silenciar grupo'} busy={busy} onPress={()=>{void execute('mute');}}/>
+      <DialogAction label={conversation.muted?'Activar avisos':conversation.type==='group'?'Silenciar grupo':'Silenciar chat'} busy={busy} onPress={()=>{void execute('mute');}}/>
       <DialogAction label="Eliminar chat" secondary disabled={busy} onPress={()=>{setConfirmation('hide');setError(null);}}/>
     </>}
-    <DialogAction label="Cancelar" secondary disabled={busy} onPress={()=>{if(confirmation){setConfirmation(null);setError(null);}else onClose();}}/>
+    <DialogAction label="Cancelar" secondary disabled={busy} onPress={()=>{if(confirmation&&!confirmDelete){setConfirmation(null);setError(null);}else onClose();}}/>
   </TacticalDialog>;
 }

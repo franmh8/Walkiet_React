@@ -335,14 +335,14 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
   const toggleGroupMemberSelection = (id: string) => setSelectedGroupMembers(prev =>
     prev.includes(id) ? prev.filter(value => value !== id) : [...prev, id]);
 
-  const changeGroupThread=async(conversation:Conversation,action:'mute'|'hide',muted=false)=>{
-    if(!chatApi||conversation.type!=='group')throw new Error('Selecciona un chat de grupo.');
-    if(threadWriting.current)throw new Error('Espera a que termine el cambio del grupo.');
+  const changeChatThread=async(conversation:Conversation,action:'mute'|'hide',muted=false)=>{
+    if(!chatApi)throw new Error('Selecciona una conversación.');
+    if(threadWriting.current)throw new Error('Espera a que termine el cambio del chat.');
     if(action!=='mute'&&outbox.entries.some(entry=>entry.threadId===conversation.id))throw new Error('Envía o cancela los mensajes pendientes antes de eliminar el chat.');
     const scope=chatSessionScopeRef.current;threadWriting.current=true;++threadRevision.current;
     try{
       if(action==='mute')await chatApi.setThreadMuted(conversation.id,muted);
-      else await chatApi.removeGroupChat(conversation.id);
+      else await chatApi.removeChat(conversation.id);
       if(scope!==chatSessionScopeRef.current)throw new Error('La sesión cambió.');
       if(action==='mute'){
         setConversations(old=>old.map(item=>item.id===conversation.id?{...item,muted}:item));
@@ -368,7 +368,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     chatSyncError:outbox.error||chatSyncError, setChatSyncError,
     filteredConversations, totalChatCount, groupsChatCount, directChatCount,
     handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated,
-    changeGroupThread,
+    changeChatThread,
     sendMediaMessage, handleSendChatMessage, toggleGroupMemberSelection,
   };
 }
