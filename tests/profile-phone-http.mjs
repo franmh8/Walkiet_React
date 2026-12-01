@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import mysql from 'mysql2/promise';
+const base=process.env.SECURITY_TEST_BACKEND,socket=process.env.CONTACTS_TEST_SOCKET;
+if(base!=='http://127.0.0.1:8111'||!socket)throw Error('Solo fixture local contacts_test_security.');
+const db=await mysql.createConnection({socketPath:socket,user:'root',database:'contacts_test_security'});
+const post=async(path,body,token)=>{const response=await fetch(base+path,{method:'POST',headers:{'Content-Type':'text/plain',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json()};};
+const api=(action,data={},token)=>post('/security.php',{action,...data},token);
+const rate=()=>db.query('DELETE FROM security_rate_limits');
+const latest=async email=>(await(await fetch('http://127.0.0.1:8110/test/events')).json()).filter(item=>item.to===email).at(-1);
+const account=async token=>(await post('/account.php',{action:'get'},token)).body.user;
+try{
+  const a=(await post('/login.php',{identificador:'7710000401',password:'security-test-password'})).body.token;
+  const a2=(await post('/login.php',{identificador:'7710000401',password:'security-test-password'})).body.token;
+  const b=(await post('/login.php',{identificador:'7710000402',password:'security-test-password'})).body.token;
+  assert.ok(a&&a2&&b);
+  assert.equal((await api('phone_request',{phone:'7710000451'})).status,401);
+  assert.equal((await post('/account.php',{action:'update',fields:{phone_number:'7710000451'}},a)).status,400,'El cambio directo no evita el código.');
+  assert.equal((await api('phone_request',{phone:'7710000402'},a)).status,409);await rate();
+  assert.equal((await api('phone_request',{phone:'7710000401'},a)).status,400);await rate();
+  assert.equal((await api('phone_request',{phone:'12345678901'},a)).status,422);
+  let request=await api('phone_request',{phone:'771 000 0451',email:'attacker@example.test',user_id:'security-b'},a);assert.equal(request.status,200);
+  let mail=await latest('security-a@example.test');assert.match(mail.subject,/teléfono/);assert.ok(mail.plain.includes('correo que tienes registrado'));
+  assert.equal(await latest('attacker@example.test'),undefined);assert.equal('code' in request.body,false);
+  assert.equal((await account(a)).phone_number,'7710000401');
+  const payload={challenge_id:request.body.challenge_id,code:mail.code};
+  assert.equal((await api('phone_verify',payload,b)).status,400);
+  assert.equal((await api('phone_verify',payload,a2)).status,400,'El código queda ligado a la sesión solicitante.');
+  assert.equal((await api('email_verify',payload,a)).status,400);assert.equal((await api('recovery_verify',payload)).status,400);
+  assert.equal((await api('phone_verify',{...payload,code:'000000'},a)).status,400);
+  const parallel=await Promise.all([api('phone_verify',{...payload,phone:'7710000999'},a),api('phone_verify',payload,a)]);
+  assert.deepEqual(parallel.map(result=>result.status).sort(),[200,400]);
+  assert.equal((await account(a)).phone_number,'7710000451');assert.equal((await account(a)).callsign,'RADIO-0401','El identificador Radio se conserva.');
+  assert.equal((await account(b)).phone_number,'7710000402');
+  assert.equal((await post('/login.php',{identificador:'7710000451',password:'security-test-password'})).status,200);
+  assert.equal((await post('/login.php',{identificador:'7710000401',password:'security-test-password'})).status,404);
+  await rate();request=await api('phone_request',{phone:'7710000452'},a);mail=await latest('security-a@example.test');
+  for(let i=0;i<5;i++)assert.equal((await api('phone_verify',{challenge_id:request.body.challenge_id,code:'000000'},a)).status,400);
+  assert.equal((await api('phone_verify',{challenge_id:request.body.challenge_id,code:mail.code},a)).status,400);
+  await rate();request=await api('phone_request',{phone:'7710000452'},a);mail=await latest('security-a@example.test');
+  await db.execute('UPDATE security_challenges SET expires_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 SECOND) WHERE id=?',[request.body.challenge_id]);
+  assert.equal((await api('phone_verify',{challenge_id:request.body.challenge_id,code:mail.code},a)).status,400);
+  await rate();const old=await api('phone_request',{phone:'7710000452'},a),oldMail=await latest('security-a@example.test');
+  await rate();request=await api('phone_request',{phone:'7710000453'},a);mail=await latest('security-a@example.test');
+  assert.equal((await api('phone_verify',{challenge_id:old.body.challenge_id,code:oldMail.code},a)).status,400);
+  await db.execute("UPDATE users SET phone_number='7710000453' WHERE id='security-c'");
+  assert.equal((await api('phone_verify',{challenge_id:request.body.challenge_id,code:mail.code},a)).status,409,'Comprueba de nuevo la unicidad al verificar.');
+  await rate();request=await api('phone_request',{phone:'7710000454'},a);mail=await latest('security-a@example.test');
+  await db.execute("UPDATE users SET correo='changed@example.test' WHERE id='security-a'");
+  assert.equal((await api('phone_verify',{challenge_id:request.body.challenge_id,code:mail.code},a)).status,400,'Un cambio del correo registrado invalida códigos anteriores.');
+  await rate();await fetch('http://127.0.0.1:8110/test/control',{method:'POST',body:JSON.stringify({failure:'send'})});
+  try{assert.equal((await api('phone_request',{phone:'7710000454'},a)).status,503);assert.equal((await account(a)).phone_number,'7710000451');}
+  finally{await fetch('http://127.0.0.1:8110/test/control',{method:'POST',body:'{}'});}
+  await db.execute("UPDATE users SET correo=NULL WHERE id='security-b'");await rate();
+  assert.equal((await api('phone_request',{phone:'7710000455'},b)).status,422);
+  console.log('OK teléfono PHP/MySQL: correo registrado, sesión/propósito, código de un uso, sin cambios pendientes, teléfono único, login actualizado, Radio estable, caducidad/intentos/reenvío y fallos de envío.');
+}finally{await db.end();}

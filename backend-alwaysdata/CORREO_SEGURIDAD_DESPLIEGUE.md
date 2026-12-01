@@ -1,5 +1,12 @@
 # Correo verificado y recuperación de contraseña
 
+Para el nuevo editor de perfil y el cambio de teléfono por código al correo
+registrado, aplicar primero la migración **014_profile_phone_change.sql** y
+publicar `security-handler.php` y `security-mail-template.php`. Los pasos están en
+[Actualizar equipo, sección 7](../ACTUALIZAR_EQUIPO.md#7-perfil-y-edición-de-datos).
+El correo se confirma en la dirección nueva. El teléfono se confirma en el correo
+ya registrado; no se envía SMS. Nombre y foto se guardan automáticamente.
+
 Para actualizar una instalación que ya envía correo, seguir
 [ACTUALIZACION_CODIGOS_3_MINUTOS.md](ACTUALIZACION_CODIGOS_3_MINUTOS.md).
 
@@ -169,9 +176,10 @@ copiable, caducidad y aviso de seguridad. SMTP y Gmail API envían
 `multipart/alternative` con HTML y texto plano equivalente, sin imágenes externas,
 fuentes remotas ni seguimiento. El aspecto en cada cliente de correo puede variar.
 
-Para actualizar desde la versión de correo anterior, subir `security-handler.php`,
+Para actualizar únicamente la presentación de códigos de la versión anterior, subir `security-handler.php`,
 `security-mail.php`, `security-smtp.php` y `security-mail-template.php`, y actualizar
-la app. No requiere otra migración ni cambiar `security-config.php`.
+la app. Esa actualización de presentación no requiere otra migración ni cambiar
+`security-config.php`; el cambio de teléfono del editor sí requiere la 014.
 
 ## 5. Diagnóstico y limpieza
 

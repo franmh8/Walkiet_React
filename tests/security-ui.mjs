@@ -17,6 +17,14 @@ try{
   await page.getByText('Perfil',{exact:true}).click();await page.getByText('Mi perfil',{exact:true}).waitFor();
   assert.equal(await page.getByText('Rol',{exact:true}).count(),0);assert.equal(await page.getByText('Unidad / Sector',{exact:true}).count(),0);
   await page.screenshot({path:'/tmp/security-profile.png',fullPage:true});
+  assert.equal(await page.getByLabel('Editar Correo institucional',{exact:true}).count(),0);
+  assert.equal(await page.getByLabel('Editar Número de teléfono',{exact:true}).count(),0);
+  await page.getByLabel('Editar datos del perfil',{exact:true}).click();
+  await page.getByLabel('Nombre',{exact:true}).fill('Nombre automático de prueba');
+  await page.getByText('Guardado',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Guardar cambios del perfil',{exact:true}).count(),0);
+  assert.equal(await page.getByRole('dialog').count(),0);
+  await page.screenshot({path:'/tmp/profile-editor-light.png',fullPage:true});
   await page.getByLabel('Editar Correo institucional',{exact:true}).click();
   await page.getByLabel('Nuevo correo',{exact:true}).fill('verified-a@example.test');assert.equal(await page.getByLabel('Contraseña actual para cambiar correo',{exact:true}).count(),0);
   await page.route('**/api/security',async route=>{if(route.request().postDataJSON()?.action==='email_request')await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,message:'Envío de prueba no disponible'})});else await route.continue();});
@@ -48,16 +56,25 @@ try{
   assert.equal(await page.getByText(emailCode,{exact:true}).count(),0,'El código jamás se muestra como ayuda en la app.');
   const [[before]]=await db.query("SELECT correo FROM users WHERE id='security-a'");assert.equal(before.correo,'security-a@example.test');
   await page.getByLabel('Dígito 1 del código',{exact:true}).fill('000000');await page.getByLabel('Verificar código',{exact:true}).click();await page.getByText('El código no es válido o caducó.',{exact:true}).waitFor();
-  await page.getByLabel('Dígito 1 del código',{exact:true}).fill(emailCode);await page.getByLabel('Verificar código',{exact:true}).click();await page.getByText('Correo verificado y actualizado.',{exact:true}).waitFor();await page.getByLabel('Entendido',{exact:true}).click();await page.getByText('verified-a@example.test',{exact:true}).waitFor();
-  await page.reload();await page.getByText('Perfil',{exact:true}).click();await page.getByText('verified-a@example.test',{exact:true}).waitFor();
+  await page.getByLabel('Dígito 1 del código',{exact:true}).fill(emailCode);await page.getByLabel('Verificar código',{exact:true}).click();await page.getByText('Editar perfil',{exact:true}).waitFor();await page.getByText('verified-a@example.test',{exact:true}).waitFor();
+  await page.getByLabel('Editar Número de teléfono',{exact:true}).click();
+  await page.getByLabel('Nuevo teléfono',{exact:true}).fill('7710000451');
+  await page.getByLabel('Enviar código de verificación',{exact:true}).click();await page.getByLabel('Dígito 1 del código',{exact:true}).waitFor();
+  const phoneMessage=await latest('verified-a@example.test');assert.match(phoneMessage.subject,/teléfono/);
+  const [[phonePending]]=await db.query("SELECT phone_number FROM users WHERE id='security-a'");assert.equal(phonePending.phone_number,'7710000401');
+  await page.getByLabel('Dígito 1 del código',{exact:true}).fill(phoneMessage.code);await page.getByLabel('Verificar código',{exact:true}).click();
+  await page.getByText('7710000451',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('dialog').count(),0,'El editor no agrega confirmaciones de éxito.');
+  await page.reload();await page.getByText('Perfil',{exact:true}).click();await page.getByLabel('Editar datos del perfil',{exact:true}).click();await page.getByText('verified-a@example.test',{exact:true}).waitFor();
+  await page.getByLabel('Volver a mi perfil',{exact:true}).click();
   await page.getByLabel('Configuración y ajustes',{exact:true}).click();await page.getByLabel('Tema Claro',{exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('[aria-label="Tema Claro"]').getAttribute('aria-checked')==='true');
   const accent=await page.getByLabel('Tema Claro',{exact:true}).evaluate(e=>getComputedStyle(e).borderTopColor);assert.equal(accent,'rgb(105, 28, 50)');
   const switchColor=await page.getByLabel('Sonidos de mensajes',{exact:true}).evaluate(e=>[...e.parentElement.querySelectorAll('*')].map(v=>getComputedStyle(v).backgroundColor));assert.ok(switchColor.includes('rgb(105, 28, 50)'));
   await page.screenshot({path:'/tmp/security-settings.png',fullPage:true});
   await page.getByLabel('Tema Oscuro',{exact:true}).click();await page.waitForFunction(()=>document.querySelector('[aria-label="Tema Oscuro"]').getAttribute('aria-checked')==='true');await page.screenshot({path:'/tmp/security-settings-dark.png',fullPage:true});
-  await page.getByLabel('Volver al perfil',{exact:true}).click();await page.getByLabel('Cerrar sesión',{exact:true}).click();await page.getByText('Iniciar Sesión',{exact:true}).waitFor();
-  await page.getByText('Recuperar acceso',{exact:true}).click();await page.getByLabel('Teléfono o correo de recuperación',{exact:true}).fill('7710000401');await page.getByLabel('Enviar código de verificación',{exact:true}).click();await page.getByLabel('Dígito 1 del código',{exact:true}).waitFor();
+  await page.getByLabel('Volver al perfil',{exact:true}).click();await page.getByLabel('Editar datos del perfil',{exact:true}).click();await page.screenshot({path:'/tmp/profile-editor-dark.png',fullPage:true});await page.getByLabel('Volver a mi perfil',{exact:true}).click();await page.getByLabel('Cerrar sesión',{exact:true}).click();await page.getByText('Iniciar Sesión',{exact:true}).waitFor();
+  await page.getByText('Recuperar acceso',{exact:true}).click();await page.getByLabel('Teléfono o correo de recuperación',{exact:true}).fill('7710000451');await page.getByLabel('Enviar código de verificación',{exact:true}).click();await page.getByLabel('Dígito 1 del código',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('Nueva contraseña de recuperación',{exact:true}).count(),0);
   const recovery=(await latest('verified-a@example.test')).code;await page.getByLabel('Dígito 1 del código',{exact:true}).fill(recovery);await page.getByLabel('Verificar código',{exact:true}).click();await page.getByLabel('Nueva contraseña de recuperación',{exact:true}).waitFor();
   await page.getByLabel('Nueva contraseña de recuperación',{exact:true}).fill('changed-ui-password');await page.getByLabel('Confirmar contraseña de recuperación',{exact:true}).fill('mismatch');await page.getByLabel('Guardar nueva contraseña',{exact:true}).click();await page.getByText('Las contraseñas no coinciden.',{exact:true}).waitFor();
@@ -65,7 +82,7 @@ try{
   // Esperar al cierre completo antes de llenar el formulario que estaba detrás.
   await page.waitForFunction(()=>!document.querySelector('[role="dialog"]'));
   assert.equal(await page.getByPlaceholder('Ingresa tu contraseña',{exact:true}).inputValue(),'');
-  await page.getByPlaceholder('Ingresa tu teléfono o correo',{exact:true}).fill('verified-a@example.test');await page.getByPlaceholder('Ingresa tu contraseña',{exact:true}).fill('changed-ui-password');await page.getByText('Iniciar Sesión',{exact:true}).click();await page.getByText('Perfil',{exact:true}).click();await page.getByText('verified-a@example.test',{exact:true}).waitFor();
+  await page.getByPlaceholder('Ingresa tu teléfono o correo',{exact:true}).fill('verified-a@example.test');await page.getByPlaceholder('Ingresa tu contraseña',{exact:true}).fill('changed-ui-password');await page.getByText('Iniciar Sesión',{exact:true}).click();await page.getByText('Perfil',{exact:true}).click();await page.getByLabel('Editar datos del perfil',{exact:true}).click();await page.getByText('verified-a@example.test',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
   console.log('OK UI PHP/MySQL: seis casillas con avance/borrado/pegado, reenvío como enlace y sin contraseña actual, correo pendiente conservado, error de envío preserva formulario, verificación real y recarga, guinda claro/oscuro, recuperación por teléfono al correo, cambio bloqueado hasta código y login con contraseña nueva.');
 }finally{await browser.close();await db.end();}
