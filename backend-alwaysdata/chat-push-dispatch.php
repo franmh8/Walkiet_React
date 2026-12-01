@@ -2,11 +2,15 @@
 /** Envío simple de push una vez confirmado el mensaje en MySQL.
  * Nota: para producción es recomendable añadir cola persistente, reintentos y comprobación de recibos Expo.
  */
+require_once __DIR__.'/chat-thread-preferences.php';
 function walkietChatPushMessages(PDO $pdo, string $threadId, string $senderId): array {
+  $preferences=chatThreadPreferencesReady($pdo);
+  $preferenceJoin=$preferences?' LEFT JOIN chat_thread_preferences preference ON preference.thread_id=m.thread_id AND preference.user_id=m.user_id':'';
+  $unmuted=$preferences?' AND COALESCE(preference.muted,0)=0':'';
   $stmt = $pdo->prepare('SELECT DISTINCT d.expo_token,d.user_id,COALESCE(s.channel_message_sounds,1) AS sounds FROM chat_push_devices d
     INNER JOIN chat_thread_members m ON m.user_id=d.user_id
     LEFT JOIN user_settings s ON s.user_id=d.user_id
-    WHERE m.thread_id=? AND m.user_id<>? AND d.enabled=1');
+    '.$preferenceJoin.' WHERE m.thread_id=? AND m.user_id<>? AND d.enabled=1'.$unmuted);
   $stmt->execute([$threadId, $senderId]);
   $tokens = $stmt->fetchAll(PDO::FETCH_ASSOC);
   $messages = [];

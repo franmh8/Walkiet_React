@@ -8,6 +8,7 @@ require_once __DIR__.'/chat-time.php';
 require_once __DIR__.'/chat-receipts.php';
 require_once __DIR__.'/chat-voice.php';
 require_once __DIR__.'/chat-channels.php';
+require_once __DIR__.'/chat-thread-preferences.php';
 require_once __DIR__.'/chat-push-dispatch.php';
 header('Cache-Control: no-store');
 function chatRespond($status,array $body) { http_response_code($status); echo json_encode($body,JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE); exit(); }
@@ -29,25 +30,29 @@ function chatThreads(PDO $pdo,$owner,$zone,$timestampColumn) {
  $groupName=$channelReady?'COALESCE(channel.name,t.name)':'t.name';
  $participants=$channelReady?'CASE WHEN channel_link.thread_id IS NOT NULL THEN (SELECT COUNT(*) FROM channel_members cm WHERE cm.channel_id=channel_link.channel_id) ELSE (SELECT COUNT(*) FROM chat_thread_members cm WHERE cm.thread_id=t.id) END':'(SELECT COUNT(*) FROM chat_thread_members cm WHERE cm.thread_id=t.id)';
  $access=chatChannelAccessSql($pdo,'t.id','mine.user_id');
+ $preferences=chatThreadPreferencesReady($pdo);
+ $preferenceJoin=$preferences?' LEFT JOIN chat_thread_preferences preference ON preference.thread_id=t.id AND preference.user_id=mine.user_id':'';
+ $muted=$preferences?'COALESCE(preference.muted,0)':'0';
+ $notHidden=$preferences?' AND (COALESCE(preference.hidden,0)=0 OR (last.id IS NOT NULL AND (preference.hidden_message_id IS NULL OR last.id<>preference.hidden_message_id)))':'';
  $ready=chatActionsReady($pdo);
  $visible=$ready?' AND NOT EXISTS(SELECT 1 FROM chat_message_hidden h WHERE h.message_id=m.id AND h.user_id=?)':'';
  $annotation=$ready?' LEFT JOIN chat_message_annotations ann ON ann.message_id=last.id':'';
  $deleted=$ready?'ann.deleted_at':'NULL';
  $stmt=$pdo->prepare("SELECT t.id,t.kind,$groupName AS group_name,peer.id AS target_user_id,peer.name AS peer_name,peer.phone_number AS peer_phone,personal.id AS contact_id,personal.name AS contact_name,peer.callsign,peer.unit,peer.status,
   EXISTS(SELECT 1 FROM chat_thread_messages incoming WHERE incoming.thread_id=t.id AND incoming.sender_id=peer.id) AS has_incoming,
-  $participants AS participants,
+  $participants AS participants,$muted AS is_muted,
   (SELECT COUNT(*) FROM chat_thread_messages unread
     LEFT JOIN chat_message_receipts receipt ON receipt.message_id=unread.id AND receipt.user_id=?
     WHERE unread.thread_id=t.id AND unread.sender_id<>? AND receipt.seen_at IS NULL) AS unread_count,
   last.id AS last_message_id,CASE WHEN $deleted IS NOT NULL THEN 'Mensaje eliminado' WHEN last.media_type='image' AND last.content='' THEN 'Foto' ELSE last.content END AS last_message,
   last.created_at AS last_message_at,UNIX_TIMESTAMP(last.created_at) AS last_message_epoch
   FROM chat_threads t INNER JOIN chat_thread_members mine ON mine.thread_id=t.id AND mine.user_id=?
-  $channelJoin
+  $channelJoin $preferenceJoin
   LEFT JOIN chat_thread_members opposite ON opposite.thread_id=t.id AND opposite.user_id<>? AND t.kind='direct'
   LEFT JOIN users peer ON peer.id=opposite.user_id
   LEFT JOIN contactos personal ON personal.owner_user_id=? AND personal.phone_number=BINARY peer.phone_number
   LEFT JOIN chat_thread_messages last ON last.id=(SELECT m.id FROM chat_thread_messages m WHERE m.thread_id=t.id $visible ORDER BY m.created_at DESC,m.id DESC LIMIT 1)
-  $annotation WHERE (t.kind<>'direct' OR last.id IS NOT NULL) AND $access ORDER BY t.updated_at DESC,t.id DESC LIMIT 200");
+  $annotation WHERE (t.kind<>'direct' OR last.id IS NOT NULL) AND $access $notHidden ORDER BY t.updated_at DESC,t.id DESC LIMIT 200");
  $args=[$owner,$owner,$owner,$owner,$owner];if($ready)$args[]=$owner;
  $stmt->execute($args);$out=[];$threads=$stmt->fetchAll(PDO::FETCH_ASSOC);
  // Una consulta por lote, acotada a interlocutores sin guardar que ya escribieron.
@@ -68,7 +73,7 @@ function chatThreads(PDO $pdo,$owner,$zone,$timestampColumn) {
   $date=chatTimeFields($r['last_message_at'],$zone,$timestampColumn?$r['last_message_epoch']:null);
   $out[]=['id'=>(string)$r['id'],'type'=>$r['kind'],'name'=>$r['kind']==='direct'?(trim($r['contact_name']??'')?:($r['peer_name']?:'Contacto')):($r['group_name']?:'Grupo'),
    'targetUserId'=>$r['target_user_id']!==null?(string)$r['target_user_id']:null,'callsign'=>$r['callsign'],'unit'=>$r['unit'],'participantCount'=>(int)$r['participants'],
-   'isOnline'=>$r['status']==='online'||$r['status']==='transmitting','lastMessage'=>$r['last_message']?:'',
+   'isOnline'=>$r['status']==='online'||$r['status']==='transmitting','muted'=>(bool)$r['is_muted'],'lastMessage'=>$r['last_message']?:'',
    'lastMessageTime'=>$date['timestamp'],'lastMessageAt'=>$date['sent_at'],'hasMessages'=>$r['last_message_id']!==null,'unreadCount'=>(int)$r['unread_count']];
   $out[count($out)-1]['lastMessageStatus']=$statuses[$r['last_message_id']]??null;
   if($r['kind']==='direct'&&$r['target_user_id']!==null)$out[count($out)-1]['peer']=[
@@ -86,7 +91,9 @@ if(!is_array($data))chatRespond(400,['success'=>false,'message'=>'Solicitud inv�
 $action=$method==='GET'?($_GET['action']??'threads'):($data['action']??'');
 try {
  $zone=chatStorageTimeZone($pdo,$timestampColumn);
- if($method==='GET'&&$action==='threads')chatRespond(200,['success'=>true,'time_zone'=>$zone,'features'=>array_merge(['receipts','idempotentSend'],chatActionsReady($pdo)?['messageActions']:[]),'threads'=>chatThreads($pdo,$owner,$zone,$timestampColumn)]);
+ if($method==='GET'&&$action==='threads')chatRespond(200,['success'=>true,'time_zone'=>$zone,'features'=>array_merge(['receipts','idempotentSend'],chatActionsReady($pdo)?['messageActions']:[],chatThreadPreferencesReady($pdo)?['threadPreferences']:[]),'threads'=>chatThreads($pdo,$owner,$zone,$timestampColumn)]);
+ if($method==='POST'&&$action==='thread_settings')chatRespond(200,chatSetThreadMuted($pdo,$data,$owner));
+ if($method==='POST'&&$action==='hide_thread')chatRespond(200,chatHideThread($pdo,$data,$owner));
  if($method==='GET'&&$action==='messages') {
   $id=$_GET['thread_id']??'';if(!chatString($id,64)||$id==='')chatRespond(422,['success'=>false,'message'=>'Conversación inválida.']);
   if(!chatIsMember($pdo,$id,$owner))chatRespond(403,['success'=>false,'message'=>'No tienes acceso a esta conversación.']);
@@ -156,6 +163,8 @@ try {
   walkietRespondSavedWithPush($pdo,array_merge(['success'=>true,'id'=>$id,'status'=>'sent','created_at'=>$saved['created_at']],chatTimeFields($saved['created_at'],$zone,$timestampColumn?$saved['sent_epoch']:null)),(string)$thread,(string)$owner);
  }
  chatRespond(405,['success'=>false,'message'=>'Acción de chat no soportada.']);
+}catch(ChatThreadPreferenceError$error) {
+ if($pdo->inTransaction())$pdo->rollBack();chatRespond($error->status,['success'=>false,'message'=>$error->getMessage()]);
 }catch(ChatActionError$error) {
  if($pdo->inTransaction())$pdo->rollBack();chatRespond($error->status,['success'=>false,'message'=>$error->getMessage()]);
 }catch(Throwable$error) {

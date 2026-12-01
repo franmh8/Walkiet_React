@@ -81,6 +81,7 @@ try{
     'src/native/chat/useChatPushNotifications.ts',
     'backend-alwaysdata/chat-push-devices.php',
     'backend-alwaysdata/chat-push-dispatch.php',
+    'backend-alwaysdata/chat-thread-preferences.php',
     'sql/01_chat_push_devices.sql',
   ];
   for(const file of copied){

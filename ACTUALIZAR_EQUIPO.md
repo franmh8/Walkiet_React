@@ -110,3 +110,29 @@ icono para agregar a Inicio están incluidos en `public/assets/`.
 
 Si se reemplaza el logo original, regenerar los recursos con
 `npm run branding:assets` antes de sincronizar y compilar.
+
+## 6. Opciones de los chats de grupo
+
+En Chats, mantener presionado un grupo o deslizarlo hacia la derecha abre:
+
+- **Silenciar grupo / Activar avisos**: cambia los avisos y sonidos de ese chat
+  solo para la cuenta actual. Conserva mensajes y no leídos; no cambia el PTT.
+- **Eliminar chat**: pide confirmación y lo quita solo de esa lista. Conserva
+  el grupo, los miembros y el historial; vuelve a aparecer al llegar un mensaje
+  nuevo. Los demás participantes conservan su chat.
+
+Ambos ajustes se guardan en MySQL por cuenta y se comparten con sus dispositivos.
+Para habilitarlos en Alwaysdata:
+
+1. Actualizar el código local desde `main`.
+2. Ejecutar `backend-alwaysdata/migrations/013_chat_thread_preferences.sql` en
+   la base de datos de la instalación, después de las migraciones anteriores.
+   Se puede repetir: conserva las preferencias existentes y no borra mensajes.
+3. Subir primero `backend-alwaysdata/chat-thread-preferences.php` y después
+   `backend-alwaysdata/chat-push-dispatch.php` y `backend-alwaysdata/chat-sync.php`
+   al mismo directorio del backend. Conservar el `conexion.php` del servidor.
+4. Recargar la app de desarrollo. Para una APK/IPA distribuida, generar e
+   instalar su nueva versión. En web, publicar la compilación actualizada.
+
+Sin los PHP y la migración, las opciones explican que el servicio necesita
+actualizarse; la app no anuncia cambios guardados ni oculta chats solo en memoria.
