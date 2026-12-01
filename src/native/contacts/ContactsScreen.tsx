@@ -29,7 +29,9 @@ export const ContactsScreen = forwardRef<ContactsScreenHandle, Props>(function C
   const contactSearchQuery = directory.query;
   const setContactSearchQuery = directory.setQuery;
   const [isDeletingContact, setIsDeletingContact] = useState(false);
-  const { showTacticalAlert, showTacticalToast, closeAlert, feedback } = useNativeFeedback(isDeletingContact);
+  // UIKit no puede presentar un segundo Modal desde el mismo anfitrión de la ficha.
+  const inlineFeedback = Platform.OS === 'ios';
+  const { showTacticalAlert, showTacticalToast, closeAlert, feedback } = useNativeFeedback(isDeletingContact, { inline: inlineFeedback });
   // Modal: Registrar Nuevo Contacto
   const [isAddContactModalOpen, setIsAddContactModalOpen] = useState(false);
   const [newContactName, setNewContactName] = useState('');
@@ -61,7 +63,8 @@ export const ContactsScreen = forwardRef<ContactsScreenHandle, Props>(function C
     setIsEditContactModalOpen(false);
     setIsContactDetailModalOpen(false);
     setSelectedContactForDetail(null);
-  }, [serverUrl, directory.scope]);
+    closeAlert();
+  }, [serverUrl, directory.scope, closeAlert]);
   const filteredOfficers = officersList;
   // Agrupación alfabética de contactos por letra (ej. A -> Alex, V -> Valeria)
   const groupedOfficers = useMemo(() => {
@@ -622,6 +625,7 @@ export const ContactsScreen = forwardRef<ContactsScreenHandle, Props>(function C
               </View>
             </ScrollView>
           </View>
+          {inlineFeedback && feedback}
         </View>
       </Modal>
       )}
@@ -987,6 +991,7 @@ export const ContactsScreen = forwardRef<ContactsScreenHandle, Props>(function C
               </TouchableOpacity>
             )}
           </ScrollView>
+          {inlineFeedback && feedback}
         </SafeAreaView>
       </Modal>
       )}
@@ -1272,10 +1277,11 @@ export const ContactsScreen = forwardRef<ContactsScreenHandle, Props>(function C
               )}
             </ScrollView>
           </View>
+          {inlineFeedback && feedback}
         </View>
       </Modal>
       )}
 
-{feedback}
+{(!inlineFeedback || !isAddContactModalOpen && !isContactDetailModalOpen && !isEditContactModalOpen) && feedback}
   </>);
 });

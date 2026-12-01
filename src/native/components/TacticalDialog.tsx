@@ -4,18 +4,16 @@ import { AlertTriangleIcon, CheckCircleIcon, ShieldIcon, XIcon } from '../icons'
 import { useAppTheme } from '../profile/AppTheme';
 
 export type DialogTone = 'info' | 'success' | 'warning' | 'danger';
-export function TacticalDialog({ visible, title, description, tone = 'info', icon, children, onClose, busy = false, closeLabel = 'Cerrar aviso', showClose = false, onDismiss }: {
+export function TacticalDialog({ visible, title, description, tone = 'info', icon, children, onClose, busy = false, closeLabel = 'Cerrar aviso', showClose = false, onDismiss, inline = false }: {
   visible: boolean; title: string; description?: string; tone?: DialogTone; icon?: React.ReactNode;
-  children: React.ReactNode; onClose: () => void; busy?: boolean; closeLabel?: string; showClose?: boolean; onDismiss?: () => void;
+  children: React.ReactNode; onClose: () => void; busy?: boolean; closeLabel?: string; showClose?: boolean; onDismiss?: () => void; inline?: boolean;
 }) {
   const { palette: p, dark } = useAppTheme();
   const colors = tone === 'success' ? { color: '#059669', background: dark ? '#113b31' : '#ecfdf5', border: '#6ee7b7' }
     : tone === 'warning' ? { color: dark ? '#fbbf24' : '#b45309', background: dark ? '#443218' : '#fffbeb', border: '#fcd34d' }
     : tone === 'danger' ? { color: p.danger, background: p.dangerSoft, border: dark ? '#9f3e54' : '#fecdd3' }
     : { color: p.accent, background: p.soft, border: p.border };
-  return <Modal transparent visible={visible} animationType="fade" presentationStyle="overFullScreen"
-    onDismiss={onDismiss} onRequestClose={() => { if (!busy) onClose(); }}>
-    <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  const content = <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[styles.card, { backgroundColor: p.card, borderColor: dark ? p.border : '#f2c8d0' }]}
         accessibilityViewIsModal {...(Platform.OS === 'web' ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': title } : {})}>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -34,7 +32,11 @@ export function TacticalDialog({ visible, title, description, tone = 'info', ico
         {showClose && <TouchableOpacity accessibilityRole="button" accessibilityLabel={closeLabel} disabled={busy}
           onPress={onClose} hitSlop={8} style={[styles.close, { backgroundColor: p.input }, busy && styles.disabled]}><XIcon size={20} color={p.muted} /></TouchableOpacity>}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingView>;
+  if (inline) return visible ? <View style={styles.inline} accessibilityViewIsModal>{content}</View> : null;
+  return <Modal transparent visible={visible} animationType="fade" presentationStyle="overFullScreen"
+    onDismiss={onDismiss} onRequestClose={() => { if (!busy) onClose(); }}>
+    {content}
   </Modal>;
 }
 
@@ -50,6 +52,7 @@ export function DialogAction({ label, onPress, secondary = false, danger = false
   </TouchableOpacity>;
 }
 const styles = StyleSheet.create({
+  inline: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1000, elevation: 20 },
   overlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   card: { width: '100%', maxWidth: 430, maxHeight: '94%', borderRadius: 26, borderWidth: 1.5, overflow: 'hidden', shadowColor: '#691c32', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.2, shadowRadius: 24, elevation: 12 },
   scroll: { flexGrow: 0 }, content: { paddingBottom: 24 },

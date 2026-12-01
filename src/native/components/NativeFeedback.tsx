@@ -10,7 +10,7 @@ interface AlertOptions {
   onConfirm?: () => void; onCancel?: () => void;
 }
 interface Notice extends AlertOptions { buttons?: AlertButton[]; isOpen: boolean; title: string; message: string; }
-export function useNativeFeedback(isBusy = false) {
+export function useNativeFeedback(isBusy = false, { inline = false }: { inline?: boolean } = {}) {
   const { palette } = useAppTheme();
   const [notice, setNotice] = useState<Notice>({ isOpen: false, title: '', message: '', type: 'info' });
   const confirming = useRef(false);
@@ -36,8 +36,8 @@ export function useNativeFeedback(isBusy = false) {
   }, [showTacticalAlert, closeAlert]);
   const cancel = () => { if (!isBusy) { notice.buttons?.find(button=>button.style==='cancel')?.onPress?.();notice.onCancel?.(); closeAlert(); } };
   const tone: DialogTone = notice.type === 'confirm_delete' ? 'danger' : notice.type || 'info';
-  // Montar al abrir sitúa el aviso por encima de otros Modal ya presentados.
-  const feedback = notice.isOpen ? <TacticalDialog visible title={notice.title} description={notice.message} tone={tone}
+  // En una ficha modal de iOS, el anfitrión puede dibujar el aviso en su propia ventana.
+  const feedback = notice.isOpen ? <TacticalDialog visible inline={inline} title={notice.title} description={notice.message} tone={tone}
     icon={notice.type === 'confirm_delete' ? <TrashIcon size={30} color={palette.danger} /> : undefined}
     onClose={cancel} busy={isBusy}>
     {notice.buttons?notice.buttons.map((button,index)=><DialogAction key={index} label={button.text||'Continuar'} accessibilityLabel={button.text||'Continuar'} danger={button.style==='destructive'} secondary={button.style==='cancel'} disabled={isBusy} onPress={()=>{if(isBusy||confirming.current)return;confirming.current=true;closeAlert();button.onPress?.();}}/>):<>
