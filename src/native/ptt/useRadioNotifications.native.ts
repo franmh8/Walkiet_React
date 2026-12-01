@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import { createPttApi } from '../../services/pttApi';
 import { IOS_PUSH_UNAVAILABLE, isMissingIosPushEntitlement } from '../notifications/pushAvailability';
 
-export function useRadioNotifications(server: string, token: string, userId: string, onOpen: (channelId: string) => void, allowed = false, sounds = true) {
+export function useRadioNotifications(server: string, token: string, userId: string, onOpen: (channelId: string) => void, allowed = false, sounds = true, isChatMuted: (threadId:string)=>boolean = () => false) {
   const [enabled, setEnabled] = useState(false); const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushUnavailable, setPushUnavailable] = useState(false);
@@ -13,6 +13,7 @@ export function useRadioNotifications(server: string, token: string, userId: str
   const registered = useRef<{ token: string; api: ReturnType<typeof createPttApi> } | null>(null);
   const open = useRef(onOpen); open.current = onOpen; const sound = useRef(sounds); sound.current = sounds;
   const allowedNow = useRef(allowed); allowedNow.current = allowed;
+  const mutedChat=useRef(isChatMuted);mutedChat.current=isChatMuted;
   const pending = useRef(false);
   const supported = Constants.executionEnvironment !== 'storeClient';
   const projectId = Constants.easConfig?.projectId || Constants.expoConfig?.extra?.eas?.projectId;
@@ -25,7 +26,8 @@ export function useRadioNotifications(server: string, token: string, userId: str
     try { notifications = require('expo-notifications'); } catch { setError('Actualiza la compilación de la app para recibir avisos.'); return; }
     notifications.setNotificationHandler({ handleNotification: async notification => {
       const chat = notification?.request.content.data?.kind === 'chat';
-      const show = chat || allowedNow.current;
+      const thread=notification?.request.content.data?.threadId;
+      const show = (chat || allowedNow.current) && !(chat && typeof thread==='string' && mutedChat.current(thread));
       // El chat reproduce su aviso al recibir el mensaje; evita un segundo tono.
       return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show && (chat || sound.current), shouldSetBadge: false };
     } });

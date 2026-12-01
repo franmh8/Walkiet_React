@@ -18,6 +18,9 @@ import {
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
 import { safeStorage } from './storage';
 import { LoginFormLayout } from './components/LoginFormLayout';
+import { ChatThreadPressTarget } from './chat/ChatThreadPressTarget';
+import { GroupChatMenu } from './chat/GroupChatMenu';
+import { ProfileIcon } from './profile/ProfileIcon';
 import { resolveBackendUrl } from '../services/apiService';
 import {createRegistrationApi, RegistrationApiError} from '../services/registrationApi';
 import {VerificationCodeInput} from './profile/VerificationCodeInput';
@@ -232,6 +235,7 @@ export interface Conversation {
   lastMessageStatus?: MessageStatus;
   hasMessages?: boolean;
   unreadCount: number;
+  muted?: boolean;
   messages: ChatMessage[];
 }
 
@@ -294,6 +298,7 @@ function NativeAppScreen() {
   const [recoverVisible, setRecoverVisible] = useState(false);
 
   const [currentTab, setCurrentTab] = useState<'PTT' | 'Grupos' | 'Chat' | 'Contactos' | 'Perfil'>('PTT');
+  const [groupMenu,setGroupMenu]=useState<Conversation|null>(null);
 
   const [serverUrl, setServerUrl] = useState('https://walkiet.alwaysdata.net');
   useEffect(()=>{
@@ -385,7 +390,7 @@ function NativeAppScreen() {
     createGroupError, setCreateGroupError,
     chatApi, refreshChats, retryPending, chatSyncError, filteredConversations,
     totalChatCount, groupsChatCount, directChatCount,
-    handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated,
+    handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated, changeGroupThread,
     sendMediaMessage: sendRawMediaMessage, cancelPending, changeMessage, forwardMessage, toggleGroupMemberSelection,
   } = useChatController({
     serverUrl, currentUser, onPhotoCaptured: photoGallery.captured,
@@ -420,11 +425,13 @@ function NativeAppScreen() {
     return saved;
   };
   const totalUnreadCount = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  useEffect(()=>{setGroupMenu(null);},[serverUrl,currentUser?.id,currentUser?.authToken,currentTab,activeConversation?.id]);
+  useEffect(()=>{if(groupMenu&&!conversations.some(item=>item.id===groupMenu.id))setGroupMenu(null);},[groupMenu,conversations]);
   const chatScroll = useChatScroll(activeConversation?.id, activeConversation?.messages || []);
   const chatVisible=useVisibleChatMessages(activeConversation?.id,currentTab==='Chat'&&!!activeConversation&&!isNewChatModalOpen&&!isCreateGroupChatModalOpen&&!isLiveCameraModalOpen&&!viewedPhoto&&!actions.menuOpen&&!actions.forwarding&&!isSenderContactModalOpen);
   const incomingVisible=chatVisible.ids.filter(id=>activeConversation?.messages.some(message=>message.id===id&&!message.isSelf));
   useChatAcknowledgements(chatApi,activeConversation?.id,incomingVisible,account.loaded&&account.settings.readReceipts,photoGallery.receive,
-    () => { if (account.loaded && account.settings.messageSounds) soundEngine.playIncomingChirp(); });
+    messages => { if (account.loaded && account.settings.messageSounds && messages.some(message => !message.thread_id || !chatApi?.isThreadMuted(message.thread_id))) soundEngine.playIncomingChirp(); });
   const contactsDirectory = useContactsDirectory(serverUrl, currentUser ? { userId: currentUser.id, token: currentUser.authToken || '' } : null);
   const channelsDirectory = useChannelsDirectory(serverUrl, currentUser?.id || '', currentUser?.authToken || '');
   const { channels, refresh: refreshChannels } = channelsDirectory;
@@ -506,7 +513,7 @@ function NativeAppScreen() {
       if (!matching) { showTacticalToast('Ya no perteneces al grupo de este aviso.', 'info'); return; }
       chooseAndRememberChannel(matching); setCurrentTab('PTT');
     } catch { showTacticalToast('No se pudo consultar el grupo. Abre Grupos y vuelve a intentar.', 'warning'); }
-  }, account.settings.backgroundNotifications, account.settings.messageSounds);
+  }, account.settings.backgroundNotifications, account.settings.messageSounds, id => chatApi?.isThreadMuted(id)===true);
   const incomingRadio = useRef(false);
   useEffect(() => {
     const speaking = radio.speakers.length > 0;
@@ -2186,11 +2193,11 @@ const position =
                     showsVerticalScrollIndicator={false}
                   >
                     {filteredConversations.map((conv) => (
-                      <TouchableOpacity
+                      <ChatThreadPressTarget
                         key={conv.id}
                         style={styles.chatConvCard}
-                        onPress={() => setActiveConversation(conv)}
-                        activeOpacity={0.75}
+                        name={chatContactLabel(conv)} group={conv.type==='group'}
+                        onOpen={() => setActiveConversation(conv)} onOptions={()=>setGroupMenu(conv)}
                       >
                         <View style={styles.chatConvAvatarWrap}>
                           <PeerAvatar uri={conv.type === 'direct' ? peerAvatars[conv.targetUserId || ''] : null} name={conv.name}
@@ -2215,7 +2222,10 @@ const position =
                             <Text style={styles.chatConvName} numberOfLines={1}>
                               {chatContactLabel(conv)}
                             </Text>
-                            <Text style={styles.chatConvTime}>{conv.lastMessageTime}</Text>
+                            <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
+                              {conv.muted&&<View accessibilityLabel="Grupo silenciado"><ProfileIcon name="bell-off" size={13} color={palette.muted}/></View>}
+                              <Text style={styles.chatConvTime}>{conv.lastMessageTime}</Text>
+                            </View>
                           </View>
 
                           <View style={styles.chatConvMsgRow}>
@@ -2232,7 +2242,7 @@ const position =
                             )}
                           </View>
                         </View>
-                      </TouchableOpacity>
+                      </ChatThreadPressTarget>
                     ))}
                   </ScrollView>
                 )}
@@ -2731,6 +2741,9 @@ const position =
           </View>
         </View>
       </Modal>
+      <GroupChatMenu conversation={groupMenu?(conversations.find(item=>item.id===groupMenu.id)||null):null}
+        scope={JSON.stringify([serverUrl,currentUser?.id,currentUser?.authToken])} onClose={()=>setGroupMenu(null)}
+        onAction={async(conversation,action,muted)=>{await changeGroupThread(conversation,action,muted);setGroupMenu(null);}}/>
       <ForwardMessageDialog visible={!!actions.forwarding} busy={actions.busy} conversations={conversations} contacts={officersList} userId={currentUser?.id||''}
         close={actions.closeForward} choose={actions.chooseForward} search={contactsDirectory.setQuery} more={contactsDirectory.loadMore} hasMore={contactsDirectory.hasMore}/>
       <MessageMenu message={actions.menuMessage} point={actions.menuPoint} close={actions.closeMenu} choose={actions.choose}/>

@@ -54,6 +54,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
   const refreshMessages=useRef<()=>void>(()=>{}),refreshThreads=useRef<()=>void>(()=>{});
   const refreshChats = useCallback(() => refreshThreads.current(), []);
   const [chatSyncError, setChatSyncError] = useState<string | null>(null);
+  const threadRevision=useRef(0),threadWriting=useRef(false);
 
   const chatApi = useMemo(() => currentUser?.id && currentUser?.authToken
     ? createChatSyncApi(serverUrl, currentUser.authToken)
@@ -71,6 +72,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     participantCount: t.participantCount || 0,
     lastMessage: t.lastMessage || '', lastMessageTime: chatTime(t.lastMessageAt, t.lastMessageTime || ''),
     unreadCount: Math.max(0, Number(t.unreadCount) || 0), hasMessages: t.hasMessages, lastMessageStatus: t.lastMessageStatus || undefined, messages: [],
+    muted: t.muted===true,
   }), []);
 
   const fromServerMessage = useCallback((m: ChatMessageDto): ChatMessage => ({
@@ -120,9 +122,10 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     setConversations([]);
     setActiveConversation(null);
     const refresh = async () => {
+      const version=threadRevision.current;
       try {
         const remote = await chatApi.listThreads();
-        if (disposed) return;
+        if (disposed || version!==threadRevision.current) return;
         setChatSyncError(null);
         setConversations(prev => remote.map(t => {
           const old = prev.find(c => c.id === t.id);
@@ -332,6 +335,26 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
   const toggleGroupMemberSelection = (id: string) => setSelectedGroupMembers(prev =>
     prev.includes(id) ? prev.filter(value => value !== id) : [...prev, id]);
 
+  const changeGroupThread=async(conversation:Conversation,action:'mute'|'hide',muted=false)=>{
+    if(!chatApi||conversation.type!=='group')throw new Error('Selecciona un chat de grupo.');
+    if(threadWriting.current)throw new Error('Espera a que termine el cambio del grupo.');
+    if(action!=='mute'&&outbox.entries.some(entry=>entry.threadId===conversation.id))throw new Error('Envía o cancela los mensajes pendientes antes de eliminar el chat.');
+    const scope=chatSessionScopeRef.current;threadWriting.current=true;++threadRevision.current;
+    try{
+      if(action==='mute')await chatApi.setThreadMuted(conversation.id,muted);
+      else await chatApi.removeGroupChat(conversation.id);
+      if(scope!==chatSessionScopeRef.current)throw new Error('La sesión cambió.');
+      if(action==='mute'){
+        setConversations(old=>old.map(item=>item.id===conversation.id?{...item,muted}:item));
+        setActiveConversation(old=>old?.id===conversation.id?{...old,muted}:old);
+      }else{
+        setConversations(old=>old.filter(item=>item.id!==conversation.id));
+        setActiveConversation(old=>old?.id===conversation.id?null:old);
+      }
+      refreshThreads.current();
+    }finally{threadWriting.current=false;++threadRevision.current;}
+  };
+
   return {
     conversations:allConversations, setConversations, activeConversation:displayedActive, setActiveConversation,
     chatApi, refreshChats, retryPending:outbox.retry,cancelPending:outbox.cancel,changeMessage,forwardMessage,
@@ -345,6 +368,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     chatSyncError:outbox.error||chatSyncError, setChatSyncError,
     filteredConversations, totalChatCount, groupsChatCount, directChatCount,
     handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated,
+    changeGroupThread,
     sendMediaMessage, handleSendChatMessage, toggleGroupMemberSelection,
   };
 }

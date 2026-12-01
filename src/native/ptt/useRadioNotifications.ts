@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-export function useRadioNotifications(_server: string, _token: string, _userId: string, onOpen: (channelId: string) => void, allowed = false, sounds = true) {
+export function useRadioNotifications(_server: string, _token: string, _userId: string, onOpen: (channelId: string) => void, allowed = false, sounds = true, _isChatMuted: (threadId:string)=>boolean = () => false) {
   const available = typeof window !== 'undefined' && 'Notification' in window && window.isSecureContext;
   const [permission, setPermission] = useState<NotificationPermission>(available ? Notification.permission : 'default');
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);

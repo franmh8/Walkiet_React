@@ -29,6 +29,7 @@ QUÉ MODIFICA EL INSTALADOR
 - Crea src/native/chat/useChatPushNotifications.ts
 - Crea backend-alwaysdata/chat-push-devices.php
 - Crea backend-alwaysdata/chat-push-dispatch.php
+- Crea backend-alwaysdata/chat-thread-preferences.php (compatibilidad con chats silenciados)
 - Crea sql/01_chat_push_devices.sql
 NO modifica package.json, app.config.ts, imágenes, sincronización del contador,
 ni ejecuta consultas SQL ni instala Firebase automáticamente.
@@ -76,13 +77,17 @@ MYSQL + ALWAYSdata (DESPUÉS de validar la app)
 1. Haz respaldo de walkiet_c5i y de los PHP del directorio www.
 2. Ejecuta UNA sola vez el SQL que creó el script:
    sql/01_chat_push_devices.sql
-3. Copia a la carpeta www del servidor de Alwaysdata ESTOS 3 archivos
+3. Copia a la carpeta www del servidor de Alwaysdata ESTOS 4 archivos
    de tu proyecto local:
+   backend-alwaysdata/chat-thread-preferences.php (subir primero)
    backend-alwaysdata/chat-push-devices.php
    backend-alwaysdata/chat-push-dispatch.php
    backend-alwaysdata/chat-sync.php (EL ACTUAL, ya integrado; respalda primero)
 4. NO reemplaces chat-actions.php ni chat-receipts.php. No modifiques la columna seen_at.
 5. En phpMyAdmin confirma que exista la tabla chat_push_devices.
+   Si utilizas las opciones Silenciar grupo y Eliminar chat de main, ejecuta también
+   backend-alwaysdata/migrations/013_chat_thread_preferences.sql.
+   Los pasos completos están en ACTUALIZAR_EQUIPO.md, apartado 6.
 6. Abre el APK, inicia sesión, permite notificaciones. En consola debería aparecer:
    [push] Dispositivo registrado correctamente (sin mostrar el token).
 7. En phpMyAdmin comprueba que exista al menos una fila en chat_push_devices

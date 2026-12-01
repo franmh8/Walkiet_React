@@ -12,13 +12,13 @@ window.isMissing=isMissingIosPushEntitlement;
 window.nativePlatform={OS:'ios'};window.pushFailure=null;window.tokenCalls=0;window.requests=[];
 window.mockNotifications={
  AndroidImportance:{HIGH:4,MAX:5},setNotificationChannelAsync:async()=>{},
- setNotificationHandler:()=>{},addNotificationResponseReceivedListener:()=>({remove(){}}),
+ setNotificationHandler:handler=>{window.notificationHandler=handler;},addNotificationResponseReceivedListener:()=>({remove(){}}),
  getLastNotificationResponseAsync:async()=>null,clearLastNotificationResponseAsync:async()=>{},
  getPermissionsAsync:async()=>({granted:true}),
  getExpoPushTokenAsync:async()=>{window.tokenCalls++;if(window.pushFailure)throw new Error(window.pushFailure);return {data:'ExpoPushToken[synthetic-test]'};},
 };
 window.fetch=async(url,request)=>{window.requests.push({url,action:JSON.parse(request.body).action});return {ok:true,status:200,json:async()=>({success:true})};};
-function Radio({user}){const state=useRadioNotifications('https://synthetic.example.test','synthetic-token',user,()=>{},true);window.radio=state;return <span>{state.available?'available':'unavailable'}</span>;}
+function Radio({user}){const state=useRadioNotifications('https://synthetic.example.test','synthetic-token',user,()=>{},true,true,id=>id==='muted-group');window.radio=state;return <span>{state.available?'available':'unavailable'}</span>;}
 function Chat({user}){window.chat=useChatPushNotifications('https://synthetic.example.test',user,'synthetic-token',()=>{});return <span>chat</span>;}
 const root=createRoot(document.getElementById('root'));
 window.mount=(kind,platform,user='synthetic-user')=>{window.nativePlatform.OS=platform;const Component=kind==='radio'?Radio:Chat;root.render(<Component key={kind+platform} user={user}/>);};
@@ -65,6 +65,10 @@ try{
  await page.evaluate(()=>{window.pushFailure=null;window.mount('radio','android');});
  await page.waitForFunction(()=>window.radio?.enabled===true);
  assert.ok(await page.evaluate(()=>window.requests.some(r=>r.action==='register_device')),'Android conserva el registro de avisos.');
+ let shown=await page.evaluate(()=>window.notificationHandler.handleNotification({request:{content:{data:{kind:'chat',threadId:'muted-group'}}}}));
+ assert.equal(shown.shouldShowBanner,false);assert.equal(shown.shouldShowList,false);assert.equal(shown.shouldPlaySound,false);
+ shown=await page.evaluate(()=>window.notificationHandler.handleNotification({request:{content:{data:{kind:'chat',threadId:'other-group'}}}}));assert.equal(shown.shouldShowBanner,true);
+ shown=await page.evaluate(()=>window.notificationHandler.handleNotification({request:{content:{data:{type:'ptt-live',channel_id:'muted-group'}}}}));assert.equal(shown.shouldShowBanner,true,'Silenciar el chat no silencia la radio.');
  await page.evaluate(()=>window.mount('chat','android'));
  await page.waitForFunction(()=>window.requests.some(r=>r.action==='register'));
 
