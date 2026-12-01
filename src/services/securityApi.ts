@@ -19,6 +19,8 @@ export function createSecurityApi(server: string, token = '', fetcher: typeof fe
   return {
     emailRequest: (email: string)=>request('email_request',{email},true),
     emailVerify: (challenge_id: string,code: string)=>request('email_verify',{challenge_id,code},true),
+    phoneRequest: (phone: string)=>request('phone_request',{phone},true),
+    phoneVerify: (challenge_id: string,code: string)=>request('phone_verify',{challenge_id,code},true),
     recoveryRequest: (identifier: string)=>request('recovery_request',{identifier}),
     recoveryVerify: (challenge_id: string,code: string)=>request('recovery_verify',{challenge_id,code}),
     recoveryReset: (challenge_id: string,reset_token: string,new_password: string)=>request('recovery_reset',{challenge_id,reset_token,new_password}),

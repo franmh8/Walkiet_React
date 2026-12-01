@@ -491,7 +491,7 @@ app.post(['/api/security', '/security.php'], async (req: Request, res: Response)
   const origin = (process.env.SECURITY_PHP_ORIGIN || process.env.ACCOUNT_PHP_ORIGIN || process.env.PTT_PHP_ORIGIN)?.replace(/\/+$/, '');
   if (!origin || !/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin) && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return res.status(503).json({ success: false, message: 'Configura SECURITY_PHP_ORIGIN con el backend PHP de verificación.' });
   try {
-    const authenticated = ['email_request','email_verify'].includes(req.body?.action);
+    const authenticated = ['email_request','email_verify','phone_request','phone_verify'].includes(req.body?.action);
     const result = await fetch(origin+'/security.php', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
       headers: { 'Content-Type': 'application/json', ...(authenticated ? { Authorization: req.get('authorization') || '' } : {}) }, body: JSON.stringify(req.body || {}) });
     if (result.status === 429) res.setHeader('Retry-After', '60');

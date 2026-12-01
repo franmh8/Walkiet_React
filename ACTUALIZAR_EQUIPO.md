@@ -147,3 +147,32 @@ compatibilidad y conserva los ajustes de grupos que ya estaban guardados.
 
 Sin los PHP y la migración, las opciones explican que el servicio necesita
 actualizarse; la app no anuncia cambios guardados ni oculta chats solo en memoria.
+
+## 7. Perfil y edición de datos
+
+La pantalla Perfil muestra foto, nombre y Radio. La flecha junto al nombre abre
+el editor de foto, nombre, teléfono y correo. Ajustes y las acciones de cuenta
+siguen disponibles en la pantalla principal.
+
+- El nombre se guarda al terminar de escribir o salir del campo. La foto se
+  guarda al seleccionarla o quitarla. No aparece una confirmación de éxito.
+  Si falla el nombre, se conserva el texto y se ofrece Reintentar.
+- Correo: escribir la nueva dirección y pulsar Continuar envía el código al
+  **nuevo correo**, sin el cuadro previo de confirmación ni contraseña actual.
+- Teléfono: el código se envía al **correo registrado en la cuenta**. No se
+  envía SMS. Se admiten los 10 dígitos del registro y se conserva el Radio.
+- Los datos de acceso no cambian hasta validar el código de seis dígitos.
+  Caduca en tres minutos, permite cinco intentos y queda ligado a la sesión.
+
+Para publicar esta versión en una instalación con correo ya configurado:
+
+1. Ejecutar `backend-alwaysdata/migrations/014_profile_phone_change.sql`, después
+   de la 006. Se puede repetir y conserva datos y cambios pendientes.
+2. Subir `security-handler.php` y `security-mail-template.php` de
+   `backend-alwaysdata/` al backend de Alwaysdata. Conservar `conexion.php` y
+   la configuración privada de correo; no se necesitan otras credenciales.
+3. Actualizar y recompilar la app instalada y publicar la web actualizada.
+   Para iPhone independiente: `npx expo run:ios --device --configuration Release`.
+
+Si aún no está configurado el envío, seguir
+[Correo y recuperación](backend-alwaysdata/CORREO_SEGURIDAD_DESPLIEGUE.md).

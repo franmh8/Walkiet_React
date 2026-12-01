@@ -16,9 +16,12 @@ foreach([['VARCHAR(64)','utf8mb4_unicode_ci','u-a'],['CHAR(36)','utf8mb4_uca1400
     if(!$compatibleType||$source['COLLATION_NAME']!==$target['COLLATION_NAME']||$target['IS_NULLABLE']!=='YES')throw new RuntimeException('Tipo/collation/nullabilidad incompatibles: '.json_encode([$source,$target]));
     $db->prepare('INSERT INTO security_challenges(id,user_id,code_hash) VALUES(?,?,?)')->execute([str_repeat('a',64),$id,str_repeat('b',64)]);
     $db->exec("INSERT INTO security_challenges(id,user_id) VALUES('dummy',NULL)");$apply();
+    $phone=file_get_contents(__DIR__.'/../backend-alwaysdata/migrations/014_profile_phone_change.sql');$db->exec($phone);
+    $db->exec("UPDATE security_challenges SET purpose='phone_change',target_phone='7710000901' WHERE id='dummy'");$db->exec($phone);
+    if($db->query("SELECT target_phone FROM security_challenges WHERE id='dummy' AND purpose='phone_change'")->fetchColumn()!=='7710000901')throw new RuntimeException('014 perdió un cambio pendiente.');
     if((int)$db->query('SELECT COUNT(*) FROM security_challenges')->fetchColumn()!==2)throw new RuntimeException('Se perdieron retos.');
     $db->prepare('DELETE FROM users WHERE id=?')->execute([$id]);
     if((int)$db->query('SELECT COUNT(*) FROM security_challenges')->fetchColumn()!==1)throw new RuntimeException('FK no eliminó solo los retos propios.');
   }finally{$db->exec('DROP DATABASE IF EXISTS '.$name);}
 }
-echo "OK migración 006: texto/número UNSIGNED, collations heredadas, user_id nullable, FK, sin copiar usuarios y repetición sin pérdida.\n";
+echo "OK migraciones 006/014: texto/número UNSIGNED, collations heredadas, user_id nullable, FK, sin copiar usuarios y repetición sin pérdida.\n";

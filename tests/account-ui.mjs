@@ -14,7 +14,7 @@ const setup=async phone=>{
   await page.getByPlaceholder('Ingresa tu contraseña',{exact:true}).fill('profile-test-password');
   await page.getByText('Iniciar Sesión',{exact:true}).click();
   await page.getByText('Perfil',{exact:true}).click();await page.getByText('Mi perfil',{exact:true}).waitFor();
-  await page.getByLabel('Editar Nombre',{exact:true}).waitFor();
+  await page.getByLabel('Editar datos del perfil',{exact:true}).waitFor();
   return page;
 };
 try{
@@ -25,21 +25,37 @@ try{
   assert.equal(await a.getByText('Unidad / Sector',{exact:true}).count(),0);
   assert.equal(await a.getByLabel('Editar Número de teléfono',{exact:true}).count(),0);
   await a.screenshot({path:'/tmp/account-profile-light.png',fullPage:true});
-  await a.getByLabel('Editar Nombre',{exact:true}).click();await a.getByLabel('Nombre',{exact:true}).fill('Nombre conservado en formulario');
+  await a.getByLabel('Editar datos del perfil',{exact:true}).click();await a.getByLabel('Nombre',{exact:true}).fill('Nombre conservado en formulario');
   await a.route('**/api/account',async route=>{
     if(route.request().postDataJSON()?.action==='update')await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({success:false,message:'No se pudo guardar el perfil de prueba'})});
     else await route.continue();
   });
-  await a.getByLabel('Guardar cambios del perfil',{exact:true}).click();
+  await a.getByLabel('Nombre',{exact:true}).blur();
   await a.getByText('No se pudo guardar el perfil de prueba',{exact:true}).waitFor();
   assert.equal(await a.getByLabel('Nombre',{exact:true}).inputValue(),'Nombre conservado en formulario');
-  await a.unroute('**/api/account');await a.getByLabel('Nombre',{exact:true}).fill('Perfil actualizado A');
-  await a.getByLabel('Guardar cambios del perfil',{exact:true}).click();await a.getByText('Cambios guardados en tu cuenta.',{exact:true}).waitFor();await a.getByLabel('Entendido',{exact:true}).click();await a.getByText('Perfil actualizado A',{exact:true}).first().waitFor();
+  await a.unroute('**/api/account');
+  const savedSnapshot=await a.evaluate(async backend=>{const token=JSON.parse(localStorage.getItem('c5i_native_user')).authToken;return await(await fetch(backend+'/api/account',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'text/plain'},body:JSON.stringify({action:'get'})})).json();},backend);
+  await a.route('**/api/account',async route=>{if(route.request().postDataJSON()?.action==='update')await route.fulfill({json:savedSnapshot});else await route.continue();});
+  await a.getByLabel('Nombre',{exact:true}).fill('Nombre no confirmado');
+  await a.getByText('El servidor no guardó el nombre. Vuelve a intentarlo.',{exact:true}).waitFor();
+  assert.equal(await a.getByLabel('Nombre',{exact:true}).inputValue(),'Nombre no confirmado');
+  await a.unroute('**/api/account');
+  const written=[];
+  await a.route('**/api/account',async route=>{const data=route.request().postDataJSON();if(data?.action==='update'){written.push(data.fields.name);if(data.fields.name==='Nombre intermedio')await new Promise(resolve=>setTimeout(resolve,700));}await route.continue();});
+  await a.getByLabel('Nombre',{exact:true}).fill('Nombre intermedio');await a.getByText('Guardando…',{exact:true}).waitFor();
+  await a.getByLabel('Nombre',{exact:true}).fill('Perfil actualizado A');
+
+  await a.getByText('Guardado',{exact:true}).waitFor();assert.deepEqual(written,['Nombre intermedio','Perfil actualizado A']);await a.unroute('**/api/account');await a.getByLabel('Volver a mi perfil',{exact:true}).click();await a.getByText('Perfil actualizado A',{exact:true}).first().waitFor();
   await a.reload();await a.getByText('Perfil',{exact:true}).click();await a.getByText('Perfil actualizado A',{exact:true}).first().waitFor();
+  await a.getByLabel('Editar datos del perfil',{exact:true}).click();
+  await a.getByLabel('Nombre',{exact:true}).fill('Nombre al cambiar de pestaña');
+  await a.getByText('PTT',{exact:true}).click();await a.getByText('Perfil',{exact:true}).click();
+  await a.getByText('Nombre al cambiar de pestaña',{exact:true}).waitFor();
+  await a.getByLabel('Editar datos del perfil',{exact:true}).click();
   await a.getByLabel('Cambiar foto de perfil',{exact:true}).click();
   const chooser=a.waitForEvent('filechooser');await a.getByText('Elegir de mis fotos',{exact:true}).click();
   await(await chooser).setFiles({name:'profile-test.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=','base64')});
-  await a.getByText('Foto guardada en tu cuenta.',{exact:true}).waitFor();await a.getByLabel('Entendido',{exact:true}).click();await a.getByLabel('Foto de perfil',{exact:true}).waitFor();
+  await a.getByLabel('Foto de perfil',{exact:true}).waitFor();
   await a.reload();await a.getByText('Perfil',{exact:true}).click();await a.getByLabel('Foto de perfil',{exact:true}).waitFor();
   await a.getByLabel('Configuración y ajustes',{exact:true}).click();
   await a.getByText('Tema',{exact:true}).waitFor();
