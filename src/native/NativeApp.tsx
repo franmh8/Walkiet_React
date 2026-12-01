@@ -19,7 +19,7 @@ import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
 import { safeStorage } from './storage';
 import { LoginFormLayout } from './components/LoginFormLayout';
 import { ChatThreadPressTarget } from './chat/ChatThreadPressTarget';
-import { GroupChatMenu } from './chat/GroupChatMenu';
+import { ChatThreadMenu } from './chat/ChatThreadMenu';
 import { ProfileIcon } from './profile/ProfileIcon';
 import { resolveBackendUrl } from '../services/apiService';
 import {createRegistrationApi, RegistrationApiError} from '../services/registrationApi';
@@ -298,7 +298,9 @@ function NativeAppScreen() {
   const [recoverVisible, setRecoverVisible] = useState(false);
 
   const [currentTab, setCurrentTab] = useState<'PTT' | 'Grupos' | 'Chat' | 'Contactos' | 'Perfil'>('PTT');
-  const [groupMenu,setGroupMenu]=useState<Conversation|null>(null);
+  const [threadMenu,setThreadMenu]=useState<Conversation|null>(null);
+  const [swipedChatId,setSwipedChatId]=useState<string|null>(null);
+  const [confirmChatDelete,setConfirmChatDelete]=useState(false);
 
   const [serverUrl, setServerUrl] = useState('https://walkiet.alwaysdata.net');
   useEffect(()=>{
@@ -390,7 +392,7 @@ function NativeAppScreen() {
     createGroupError, setCreateGroupError,
     chatApi, refreshChats, retryPending, chatSyncError, filteredConversations,
     totalChatCount, groupsChatCount, directChatCount,
-    handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated, changeGroupThread,
+    handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated, changeChatThread,
     sendMediaMessage: sendRawMediaMessage, cancelPending, changeMessage, forwardMessage, toggleGroupMemberSelection,
   } = useChatController({
     serverUrl, currentUser, onPhotoCaptured: photoGallery.captured,
@@ -425,8 +427,11 @@ function NativeAppScreen() {
     return saved;
   };
   const totalUnreadCount = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
-  useEffect(()=>{setGroupMenu(null);},[serverUrl,currentUser?.id,currentUser?.authToken,currentTab,activeConversation?.id]);
-  useEffect(()=>{if(groupMenu&&!conversations.some(item=>item.id===groupMenu.id))setGroupMenu(null);},[groupMenu,conversations]);
+  useEffect(()=>{setThreadMenu(null);setSwipedChatId(null);},[serverUrl,currentUser?.id,currentUser?.authToken,currentTab,activeConversation?.id]);
+  useEffect(()=>{
+    if(threadMenu&&!conversations.some(item=>item.id===threadMenu.id))setThreadMenu(null);
+    if(swipedChatId&&!conversations.some(item=>item.id===swipedChatId))setSwipedChatId(null);
+  },[threadMenu,swipedChatId,conversations]);
   const chatScroll = useChatScroll(activeConversation?.id, activeConversation?.messages || []);
   const chatVisible=useVisibleChatMessages(activeConversation?.id,currentTab==='Chat'&&!!activeConversation&&!isNewChatModalOpen&&!isCreateGroupChatModalOpen&&!isLiveCameraModalOpen&&!viewedPhoto&&!actions.menuOpen&&!actions.forwarding&&!isSenderContactModalOpen);
   const incomingVisible=chatVisible.ids.filter(id=>activeConversation?.messages.some(message=>message.id===id&&!message.isSelf));
@@ -2191,13 +2196,20 @@ const position =
                     style={styles.chatConversationsScroll}
                     contentContainerStyle={{ paddingBottom: 30 }}
                     showsVerticalScrollIndicator={false}
+                    onScrollBeginDrag={()=>setSwipedChatId(null)}
                   >
                     {filteredConversations.map((conv) => (
                       <ChatThreadPressTarget
                         key={conv.id}
                         style={styles.chatConvCard}
-                        name={chatContactLabel(conv)} group={conv.type==='group'}
-                        onOpen={() => setActiveConversation(conv)} onOptions={()=>setGroupMenu(conv)}
+                        id={conv.id} name={chatContactLabel(conv)} muted={conv.muted===true} revealed={swipedChatId===conv.id}
+                        onReveal={open=>setSwipedChatId(open?conv.id:null)}
+                        onBegin={()=>setSwipedChatId(old=>old!==conv.id?null:old)}
+                        onOpen={() => setActiveConversation(conv)}
+                        onOptions={()=>{setSwipedChatId(null);setConfirmChatDelete(false);setThreadMenu(conv);}}
+                        onDelete={()=>{setSwipedChatId(null);setConfirmChatDelete(true);setThreadMenu(conv);}}
+                        onMute={async()=>{await changeChatThread(conv,'mute',!conv.muted);setSwipedChatId(null);}}
+                        onError={message=>{setSwipedChatId(null);showNativeAlert('No se pudo cambiar el silencio',message);}}
                       >
                         <View style={styles.chatConvAvatarWrap}>
                           <PeerAvatar uri={conv.type === 'direct' ? peerAvatars[conv.targetUserId || ''] : null} name={conv.name}
@@ -2223,7 +2235,7 @@ const position =
                               {chatContactLabel(conv)}
                             </Text>
                             <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
-                              {conv.muted&&<View accessibilityLabel="Grupo silenciado"><ProfileIcon name="bell-off" size={13} color={palette.muted}/></View>}
+                              {conv.muted&&<View accessibilityLabel={conv.type==='group'?'Grupo silenciado':'Chat silenciado'}><ProfileIcon name="bell-off" size={13} color={palette.muted}/></View>}
                               <Text style={styles.chatConvTime}>{conv.lastMessageTime}</Text>
                             </View>
                           </View>
@@ -2741,9 +2753,10 @@ const position =
           </View>
         </View>
       </Modal>
-      <GroupChatMenu conversation={groupMenu?(conversations.find(item=>item.id===groupMenu.id)||null):null}
-        scope={JSON.stringify([serverUrl,currentUser?.id,currentUser?.authToken])} onClose={()=>setGroupMenu(null)}
-        onAction={async(conversation,action,muted)=>{await changeGroupThread(conversation,action,muted);setGroupMenu(null);}}/>
+      <ChatThreadMenu conversation={threadMenu?(conversations.find(item=>item.id===threadMenu.id)||null):null}
+        confirmDelete={confirmChatDelete}
+        scope={JSON.stringify([serverUrl,currentUser?.id,currentUser?.authToken])} onClose={()=>setThreadMenu(null)}
+        onAction={async(conversation,action,muted)=>{await changeChatThread(conversation,action,muted);setThreadMenu(null);}}/>
       <ForwardMessageDialog visible={!!actions.forwarding} busy={actions.busy} conversations={conversations} contacts={officersList} userId={currentUser?.id||''}
         close={actions.closeForward} choose={actions.chooseForward} search={contactsDirectory.setQuery} more={contactsDirectory.loadMore} hasMore={contactsDirectory.hasMore}/>
       <MessageMenu message={actions.menuMessage} point={actions.menuPoint} close={actions.closeMenu} choose={actions.choose}/>

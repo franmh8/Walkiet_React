@@ -7,6 +7,8 @@ import path from 'path';
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // React Native Web animations use the native global name in browser builds.
+  define: {global: 'globalThis'},
   resolve: {
     alias: {
       'react-native': 'react-native-web',

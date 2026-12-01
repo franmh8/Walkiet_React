@@ -91,7 +91,7 @@ if(!is_array($data))chatRespond(400,['success'=>false,'message'=>'Solicitud invÃ
 $action=$method==='GET'?($_GET['action']??'threads'):($data['action']??'');
 try {
  $zone=chatStorageTimeZone($pdo,$timestampColumn);
- if($method==='GET'&&$action==='threads')chatRespond(200,['success'=>true,'time_zone'=>$zone,'features'=>array_merge(['receipts','idempotentSend'],chatActionsReady($pdo)?['messageActions']:[],chatThreadPreferencesReady($pdo)?['threadPreferences']:[]),'threads'=>chatThreads($pdo,$owner,$zone,$timestampColumn)]);
+ if($method==='GET'&&$action==='threads')chatRespond(200,['success'=>true,'time_zone'=>$zone,'features'=>array_merge(['receipts','idempotentSend'],chatActionsReady($pdo)?['messageActions']:[],chatThreadPreferencesReady($pdo)?['threadPreferences','allThreadPreferences']:[]),'threads'=>chatThreads($pdo,$owner,$zone,$timestampColumn),'mutedThreadIds'=>chatMutedThreadIds($pdo,$owner)]);
  if($method==='POST'&&$action==='thread_settings')chatRespond(200,chatSetThreadMuted($pdo,$data,$owner));
  if($method==='POST'&&$action==='hide_thread')chatRespond(200,chatHideThread($pdo,$data,$owner));
  if($method==='GET'&&$action==='messages') {
@@ -106,7 +106,7 @@ try {
   $access=chatChannelAccessSql($pdo,'m.thread_id','cm.user_id');
   $hidden=chatActionsReady($pdo)?' AND NOT EXISTS(SELECT 1 FROM chat_message_hidden h WHERE h.message_id=m.id AND h.user_id=?)':'';
   $rows=chatMessageRows($pdo,"m.sender_id<>? AND EXISTS(SELECT 1 FROM chat_thread_members cm WHERE cm.thread_id=m.thread_id AND cm.user_id=? AND $access) AND NOT EXISTS(SELECT 1 FROM chat_message_receipts r WHERE r.message_id=m.id AND r.user_id=?)".$hidden,chatActionsReady($pdo)?[$owner,$owner,$owner,$owner]:[$owner,$owner,$owner],20,false,false,chatKnownMedia(),$owner);
-  chatRespond(200,['success'=>true,'time_zone'=>$zone,'messages'=>array_map(fn($row)=>chatMessageDto($row,$zone,$timestampColumn,$owner),$rows)]);
+  chatRespond(200,['success'=>true,'time_zone'=>$zone,'messages'=>array_map(fn($row)=>chatMessageDto($row,$zone,$timestampColumn,$owner),$rows),'mutedThreadIds'=>chatMutedThreadIds($pdo,$owner)]);
  }
  if($method==='POST'&&in_array($action,['edit','delete'],true))chatRespond(200,chatMutateMessage($pdo,$data,$owner));
  if($method==='POST'&&$action==='receipts') chatRespond(200,chatAcknowledge($pdo,$data,$owner));
