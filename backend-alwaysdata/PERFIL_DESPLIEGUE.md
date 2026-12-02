@@ -89,9 +89,9 @@ Errores de esquema/conexión responden 503 y se registran con el prefijo
   Un aviso que ya fue aceptado por el proveedor no puede retirarse.
 
 **En navegador** los avisos de voz necesitan esta página abierta y el permiso
-Notification. Pueden aparecer al minimizarla; cerrar o suspender la pestaña no
-queda cubierto por Web Push/service worker en esta etapa. La pantalla explica
-este alcance. **En Android/iPhone** se conserva el registro Expo Push existente:
+Notification. Los **mensajes de chat** también admiten avisos con la pestaña
+cerrada mediante [Web Push](AVISOS_WEB_DESPLIEGUE.md), tras aplicar la migración
+015 y configurar las claves del servidor. **En Android/iPhone** se conserva el registro Expo Push existente:
 requiere app instalada, proyecto EAS/FCM/APNs y pruebas físicas. Esta pantalla
 no implementa Apple PushToTalk ni elimina el pendiente de recepción automática
 cuando iOS suspende la app. Ver [PTT_DESPLIEGUE.md](PTT_DESPLIEGUE.md).

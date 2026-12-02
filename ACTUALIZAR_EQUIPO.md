@@ -176,3 +176,14 @@ Para publicar esta versión en una instalación con correo ya configurado:
 
 Si aún no está configurado el envío, seguir
 [Correo y recuperación](backend-alwaysdata/CORREO_SEGURIDAD_DESPLIEGUE.md).
+
+## 8. Notificaciones de mensajes en web
+
+Los mensajes admiten Web Push incluso con la pestaña cerrada. Requiere publicar
+la web actualizada, aplicar la migración **015_chat_web_push.sql**, instalar las
+dependencias PHP y generar las claves VAPID privadas del servidor. Después,
+activar **Perfil → Ajustes → Avisos del navegador** y aceptar el permiso.
+
+Seguir [Avisos web: despliegue y prueba](backend-alwaysdata/AVISOS_WEB_DESPLIEGUE.md).
+No basta con ejecutar `git pull`: la web, los PHP y la configuración del servidor
+deben estar actualizados. Los avisos de Android/iOS conservan su implementación.

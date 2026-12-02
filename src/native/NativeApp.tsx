@@ -400,22 +400,23 @@ function NativeAppScreen() {
     playMessageSound: () => soundEngine.playIncomingChirp(),
   });
   // Notificaciones de mensajes recibidas fuera de la app (APK/IPA propia).
-  const pendingPushThreadId = useRef<string | null>(null);
+  const [pendingPushThreadId,setPendingPushThreadId] = useState<string|null>(null);
+  useEffect(()=>setPendingPushThreadId(null),[serverUrl,currentUser?.id,currentUser?.authToken]);
   const openPushConversation = useCallback((threadId: string) => {
-    pendingPushThreadId.current = threadId;
+    setPendingPushThreadId(threadId);
     setCurrentTab('Chat');
   }, []);
   const chatPush = useChatPushNotifications(
     serverUrl, currentUser?.id || '', currentUser?.authToken || '', openPushConversation,
   );
   useEffect(() => {
-    const id = pendingPushThreadId.current;
+    const id = pendingPushThreadId;
     if (!id) return;
     const conversation = conversations.find(item => item.id === id);
     if (!conversation) return;
-    pendingPushThreadId.current = null;
+    setPendingPushThreadId(null);
     setActiveConversation(conversation);
-  }, [conversations, setActiveConversation]);
+  }, [conversations, pendingPushThreadId, setActiveConversation]);
   const actions=useMessageActions({scope:JSON.stringify([serverUrl,currentUser?.id,currentUser?.authToken,activeConversation?.id]),
     conversation:activeConversation,userId:currentUser?.id||'',api:chatApi,draft:chatDraftMessage,setDraft:setChatDraftMessage,
     send:(text,context)=>sendRawMediaMessage('text',text,undefined,undefined,undefined,false,context),
@@ -435,8 +436,7 @@ function NativeAppScreen() {
   const chatScroll = useChatScroll(activeConversation?.id, activeConversation?.messages || []);
   const chatVisible=useVisibleChatMessages(activeConversation?.id,currentTab==='Chat'&&!!activeConversation&&!isNewChatModalOpen&&!isCreateGroupChatModalOpen&&!isLiveCameraModalOpen&&!viewedPhoto&&!actions.menuOpen&&!actions.forwarding&&!isSenderContactModalOpen);
   const incomingVisible=chatVisible.ids.filter(id=>activeConversation?.messages.some(message=>message.id===id&&!message.isSelf));
-  useChatAcknowledgements(chatApi,activeConversation?.id,incomingVisible,account.loaded&&account.settings.readReceipts,photoGallery.receive,
-    messages => { if (account.loaded && account.settings.messageSounds && messages.some(message => !message.thread_id || !chatApi?.isThreadMuted(message.thread_id))) soundEngine.playIncomingChirp(); });
+
   const contactsDirectory = useContactsDirectory(serverUrl, currentUser ? { userId: currentUser.id, token: currentUser.authToken || '' } : null);
   const channelsDirectory = useChannelsDirectory(serverUrl, currentUser?.id || '', currentUser?.authToken || '');
   const { channels, refresh: refreshChannels } = channelsDirectory;
@@ -518,7 +518,12 @@ function NativeAppScreen() {
       if (!matching) { showTacticalToast('Ya no perteneces al grupo de este aviso.', 'info'); return; }
       chooseAndRememberChannel(matching); setCurrentTab('PTT');
     } catch { showTacticalToast('No se pudo consultar el grupo. Abre Grupos y vuelve a intentar.', 'warning'); }
-  }, account.settings.backgroundNotifications, account.settings.messageSounds, id => chatApi?.isThreadMuted(id)===true);
+  }, account.settings.backgroundNotifications, account.settings.messageSounds, id => chatApi?.isThreadMuted(id)===true,openPushConversation);
+  useChatAcknowledgements(chatApi,activeConversation?.id,incomingVisible,account.loaded&&account.settings.readReceipts,photoGallery.receive,
+    messages => {
+      if(account.loaded&&account.settings.messageSounds&&(Platform.OS!=='web'||!document.hidden&&document.hasFocus())&&messages.some(message=>message.sender_id!==currentUser?.id&&!message.deleted&&(!message.thread_id||!chatApi?.isThreadMuted(message.thread_id))))soundEngine.playIncomingChirp();
+      if(Platform.OS==='web'&&account.loaded)notifications.notifyMessages(messages);
+    },Platform.OS==='web'&&account.loaded&&notifications.enabled);
   const incomingRadio = useRef(false);
   useEffect(() => {
     const speaking = radio.speakers.length > 0;

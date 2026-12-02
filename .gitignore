@@ -17,6 +17,8 @@ web-build/
 /private/
 /backend-alwaysdata/ptt-config.php
 /backend-alwaysdata/security-config.php
+/backend-alwaysdata/web-push-config.php
+/backend-alwaysdata/vendor/
 
 # Configuración local y archivos de servicios móviles
 .env

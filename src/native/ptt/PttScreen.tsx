@@ -55,7 +55,7 @@ export function PttScreen({ channel, radio, notifications, onGroups, onMembers, 
       {!channel && !groupsLoading && !groupsError && <TouchableOpacity style={styles.action} onPress={onGroups}><Text style={styles.actionText}>Seleccionar grupo</Text></TouchableOpacity>}
       {connected && !radio.audioEnabled && <TouchableOpacity style={styles.action} onPress={() => { void radio.enableAudio(); }}><Text style={styles.actionText}>Activar audio</Text></TouchableOpacity>}
       {notifications.available && <TouchableOpacity style={styles.noticeButton} disabled={notifications.enabled || notifications.busy} onPress={() => { void notifications.enable(); }}>
-        <Text style={styles.noticeText}>{notifications.busy ? 'Activando avisos...' : notifications.enabled ? 'Avisos activados en este teléfono' : 'Activar avisos de los grupos'}</Text>
+        <Text style={styles.noticeText}>{notifications.busy ? 'Activando avisos...' : notifications.enabled ? 'Avisos activados' : 'Activar avisos de los grupos'}</Text>
       </TouchableOpacity>}
       {notifications.error && <Text accessibilityRole="alert" style={styles.noticeText}>{notifications.error}</Text>}
     </View>

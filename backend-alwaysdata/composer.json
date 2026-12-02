@@ -1,0 +1,10 @@
+{
+  "name": "walkiet/web-push",
+  "description": "Avisos Web Push de C5i Walkiet",
+  "type": "project",
+  "require": {
+    "php": ">=8.1",
+    "minishlink/web-push": "^9.0.4"
+  },
+  "config": {"platform": {"php": "8.1.0"}, "sort-packages": true}
+}

@@ -16,6 +16,7 @@ el mismo diagnóstico. Mantener las credenciales privadas del servidor al public
 - [Chats persistentes de canal](CHAT_CANALES_DESPLIEGUE.md)
 - [Remitentes sin guardar](CHAT_REMITENTE_DESCONOCIDO_DESPLIEGUE.md)
 - [Perfil y ajustes](PERFIL_DESPLIEGUE.md)
+- [Avisos de mensajes en web con la pestaña cerrada](AVISOS_WEB_DESPLIEGUE.md)
 - [Registro por correo](REGISTRO_CORREO.md)
 - [Recuperación y correo](CORREO_SEGURIDAD_DESPLIEGUE.md)
 - [Presencia y privacidad](PRESENCIA_CHAT_DESPLIEGUE.md)

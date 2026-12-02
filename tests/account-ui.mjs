@@ -67,9 +67,11 @@ try{
   await a.waitForFunction(()=>document.querySelector('[aria-label="Sonidos de mensajes"]').checked===false);
   await a.getByLabel('Tono Roger Beep',{exact:true}).click();
   await a.getByLabel('PTT Alternar',{exact:true}).click();
+  await a.route('**/chat-web-push.php',route=>route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},json:{success:false,message:'Configura los avisos web del servidor de prueba.'}}));
   await a.getByLabel('Activar notificaciones',{exact:true}).click();
-  for(let i=0;i<30;i++){if(await a.getByLabel('Activar notificaciones',{exact:true}).isChecked())break;await a.waitForTimeout(100);}
-  assert.equal(await a.getByLabel('Activar notificaciones',{exact:true}).isChecked(),true);
+  await a.getByText('Configura los avisos web del servidor de prueba.',{exact:true}).waitFor();
+  assert.equal(await a.getByLabel('Activar notificaciones',{exact:true}).isChecked(),false,'No anuncia avisos activados si falta el servicio web.');
+  await a.unroute('**/chat-web-push.php');
   await a.getByLabel('Mostrar ajustes del servidor',{exact:true}).click();await a.getByText('Probar conexión',{exact:true}).click();
   await a.getByText(/Conexión disponible/).waitFor();
   await a.getByLabel('Volver al perfil',{exact:true}).click();await a.screenshot({path:'/tmp/account-profile-dark.png',fullPage:true});
@@ -104,5 +106,5 @@ try{
   await c.getByLabel('Confirmar eliminación de mi cuenta',{exact:true}).click();await c.getByText('Iniciar Sesión',{exact:true}).waitFor();
   assert.equal(await c.evaluate(()=>localStorage.getItem('c5i_native_user')),null);
   assert.deepEqual(errors,[]);
-  console.log('OK UI perfil: diseño móvil, edición con error sin perder formulario, persistencia real de nombre/foto/ajustes, tema oscuro global, avisos con permiso, PTT alternar, aislamiento A/B y eliminación confirmada con bloqueo de grupos propios.');
+  console.log('OK UI perfil: diseño móvil, edición con error sin perder formulario, persistencia real de nombre/foto/ajustes, tema oscuro global, servicio web sin configurar sin éxito ficticio, PTT alternar, aislamiento A/B y eliminación confirmada con bloqueo de grupos propios.');
 }finally{await browser.close();}
