@@ -222,3 +222,30 @@ Servir una copia privada del backend local en `127.0.0.1:8118` mediante
 `HISTORY_TEST_BACKEND=http://127.0.0.1:8118 CONTACTS_TEST_SOCKET=... node --import tsx tests/chat-history-http.ts`;
 para la interfaz, `tests/chat-history-ui.mjs` usa la misma URL, Playwright y la
 web compilada en `ACCOUNT_UI_URL`. Estas pruebas no contactan proveedores de push.
+
+## 10. Formulario de acceso centrado y teclado
+
+El formulario queda centrado horizontal y verticalmente cuando cabe en la
+pantalla. Si falta espacio, se puede desplazar sin recortar los primeros campos.
+Al abrir el teclado se mantiene visible el campo seleccionado; al cerrarlo,
+vuelve al centro y conserva lo escrito.
+
+- Web: utiliza la altura y el desplazamiento de `visualViewport`, con respaldo
+  en `innerHeight` y `resize` cuando el navegador no ofrece esa API.
+- Android: utiliza el modo `resize` ya configurado en `app.config.ts`, sin
+  descontar dos veces la altura del teclado. Revisa las medidas del campo
+  enfocado también al cambiar el tamaño de la ventana, aunque no llegue un
+  evento del teclado.
+- iOS conserva el ajuste mediante `padding` y el desplazamiento del formulario.
+
+Para publicar la web: actualizar `main`, ejecutar
+`npm run build -- --base=/app/`, subir el contenido de `dist/` a
+`/home/walkiet/www/app/` y recargar con `⌘⇧R` o `Ctrl+Shift+R`.
+En una APK instalada, compilar e instalar la versión nueva; en desarrollo con
+Metro, recargar la app. No requiere actualizar PHP, SQL ni Composer.
+
+Validación: `tests/login-layout-web.mjs` comprueba la página compilada en
+`ACCOUNT_UI_URL` (por defecto `http://127.0.0.1:3002`) con Playwright.
+`tests/login-layout-native.mjs` comprueba las ramas iOS/Android con eventos y
+medidas nativas simulados, incluido `resize` sin `keyboardDidShow`. Estas pruebas
+no sustituyen una comprobación con el teclado de un teléfono físico.
