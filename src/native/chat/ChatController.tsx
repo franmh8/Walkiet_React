@@ -54,6 +54,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
   const refreshMessages=useRef<()=>void>(()=>{}),refreshThreads=useRef<()=>void>(()=>{});
   const refreshChats = useCallback(() => refreshThreads.current(), []);
   const [chatSyncError, setChatSyncError] = useState<string | null>(null);
+  const [history,setHistory]=useState<{api:typeof chatApi;threadId:string;loading:boolean;error:string|null}|null>(null);
   const threadRevision=useRef(0),threadWriting=useRef(false);
 
   const chatApi = useMemo(() => currentUser?.id && currentUser?.authToken
@@ -80,7 +81,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     senderCallsign: m.sender_callsign || undefined, text: m.text || '',
     timestamp: chatTime(m.sentAt, m.timestamp), sentAt: m.sentAt || null, isSelf: m.sender_id === currentUser?.id,
     status: m.status || 'sent', mediaType: m.mediaType || 'text',
-    mediaUrl: m.mediaUrl || undefined, fileName: m.fileName || undefined,reply:m.reply||null,deleted:!!m.deleted,editedAt:m.editedAt||null,forwarded:!!m.forwarded,
+    mediaUrl: m.mediaUrl || undefined, mediaPending:m.mediaPending===true, fileName: m.fileName || undefined,reply:m.reply||null,deleted:!!m.deleted,editedAt:m.editedAt||null,forwarded:!!m.forwarded,
   }), [currentUser?.id]);
 
   const outbox=useChatOutbox(serverUrl,currentUser?.id||'',chatApi,(entry,saved)=>{
@@ -114,6 +115,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
   useEffect(() => {
     let disposed = false;
     if (!currentUser?.id || !chatApi) {
+      setHistory(null);
       setConversations([]);
       setActiveConversation(null);
       setChatSyncError(null);
@@ -121,6 +123,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     }
     setConversations([]);
     setActiveConversation(null);
+    setHistory(null);
     const refresh = async () => {
       const version=threadRevision.current;
       try {
@@ -155,10 +158,12 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     if (!chatApi || !activeConversation?.id) return;
     let disposed = false;
     const threadId = activeConversation.id;
+    setHistory({api:chatApi,threadId,loading:true,error:null});
     const refresh = async () => {
       try {
-        const response = await chatApi.listMessages(threadId);
+        const response = await chatApi.listMessages(threadId,true);
         if (disposed) return;
+        setHistory({api:chatApi,threadId,loading:false,error:null});
         const incoming = response.map(fromServerMessage);
         const merge = (c: Conversation): Conversation => {
           const known = new Map(c.messages.map(message => [message.id, message]));
@@ -179,7 +184,7 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
       } catch (error: any) {
         if (!disposed) {
           if (error instanceof ChatApiError && error.status===403) setActiveConversation(prev=>prev?.id===threadId?null:prev);
-          setChatSyncError(error?.message || 'No se pudieron actualizar los mensajes.');
+          setHistory({api:chatApi,threadId,loading:false,error:error?.message || 'No se pudieron cargar los mensajes.'});
         }
         return false;
       }
@@ -366,6 +371,9 @@ export function useChatController({ serverUrl, currentUser, showAlert, playMessa
     selectedGroupMembers, setSelectedGroupMembers,
     createGroupError, setCreateGroupError,
     chatSyncError:outbox.error||chatSyncError, setChatSyncError,
+    historyLoading:!!activeConversation&&(history?.api!==chatApi||history?.threadId!==activeConversation.id||history.loading),
+    historyError:history?.api===chatApi&&history?.threadId===activeConversation?.id?history.error:null,
+    retryHistory:()=>refreshMessages.current(),
     filteredConversations, totalChatCount, groupsChatCount, directChatCount,
     handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated,
     changeChatThread,

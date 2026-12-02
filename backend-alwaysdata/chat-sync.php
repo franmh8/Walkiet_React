@@ -98,14 +98,25 @@ try {
   $id=$_GET['thread_id']??'';if(!chatString($id,64)||$id==='')chatRespond(422,['success'=>false,'message'=>'Conversación inválida.']);
   if(!chatIsMember($pdo,$id,$owner))chatRespond(403,['success'=>false,'message'=>'No tienes acceso a esta conversación.']);
   $hidden=chatActionsReady($pdo)?' AND NOT EXISTS(SELECT 1 FROM chat_message_hidden h WHERE h.message_id=m.id AND h.user_id=?)':'';
-  $rows=chatMessageRows($pdo,'m.thread_id=?'.$hidden,chatActionsReady($pdo)?[$id,$owner]:[$id],100,true,false,chatKnownMedia(),$owner);
+  $rows=chatMessageRows($pdo,'m.thread_id=?'.$hidden,chatActionsReady($pdo)?[$id,$owner]:[$id],100,true,false,chatKnownMedia(),$owner,($_GET['media_mode']??'')==='deferred');
   $messages=array_map(fn($row)=>chatMessageDto($row,$zone,$timestampColumn,$owner),$rows);
   chatRespond(200,['success'=>true,'time_zone'=>$zone,'messages'=>$messages]);
+ }
+ // Un solo adjunto, bajo las mismas reglas de membresía y eliminación del historial.
+ if($method==='GET'&&$action==='message_media') {
+  $id=$_GET['thread_id']??'';$message=$_GET['message_id']??'';
+  if(!chatString($id,64)||$id===''||!chatString($message,64)||$message==='')chatRespond(422,['success'=>false,'message'=>'Mensaje inválido.']);
+  if(!chatIsMember($pdo,$id,$owner))chatRespond(403,['success'=>false,'message'=>'No tienes acceso a esta conversación.']);
+  $hidden=chatActionsReady($pdo)?' AND NOT EXISTS(SELECT 1 FROM chat_message_hidden h WHERE h.message_id=m.id AND h.user_id=?)':'';
+  $args=chatActionsReady($pdo)?[$id,$message,$owner]:[$id,$message];
+  $rows=chatMessageRows($pdo,'m.thread_id=? AND m.id=?'.$hidden,$args,1,true,false,[],$owner);
+  if(!$rows)chatRespond(404,['success'=>false,'message'=>'El archivo ya no está disponible.']);
+  chatRespond(200,['success'=>true,'time_zone'=>$zone,'messages'=>array_map(fn($row)=>chatMessageDto($row,$zone,$timestampColumn,$owner),$rows)]);
  }
  if($method==='GET'&&$action==='inbox') {
   $access=chatChannelAccessSql($pdo,'m.thread_id','cm.user_id');
   $hidden=chatActionsReady($pdo)?' AND NOT EXISTS(SELECT 1 FROM chat_message_hidden h WHERE h.message_id=m.id AND h.user_id=?)':'';
-  $rows=chatMessageRows($pdo,"m.sender_id<>? AND EXISTS(SELECT 1 FROM chat_thread_members cm WHERE cm.thread_id=m.thread_id AND cm.user_id=? AND $access) AND NOT EXISTS(SELECT 1 FROM chat_message_receipts r WHERE r.message_id=m.id AND r.user_id=?)".$hidden,chatActionsReady($pdo)?[$owner,$owner,$owner,$owner]:[$owner,$owner,$owner],20,false,false,chatKnownMedia(),$owner);
+  $rows=chatMessageRows($pdo,"m.sender_id<>? AND EXISTS(SELECT 1 FROM chat_thread_members cm WHERE cm.thread_id=m.thread_id AND cm.user_id=? AND $access) AND NOT EXISTS(SELECT 1 FROM chat_message_receipts r WHERE r.message_id=m.id AND r.user_id=?)".$hidden,chatActionsReady($pdo)?[$owner,$owner,$owner,$owner]:[$owner,$owner,$owner],20,false,false,chatKnownMedia(),$owner,($_GET['media_mode']??'')==='deferred');
   chatRespond(200,['success'=>true,'time_zone'=>$zone,'messages'=>array_map(fn($row)=>chatMessageDto($row,$zone,$timestampColumn,$owner),$rows),'mutedThreadIds'=>chatMutedThreadIds($pdo,$owner)]);
  }
  if($method==='POST'&&in_array($action,['edit','delete'],true))chatRespond(200,chatMutateMessage($pdo,$data,$owner));
