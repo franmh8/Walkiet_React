@@ -187,3 +187,38 @@ activar **Perfil → Ajustes → Avisos del navegador** y aceptar el permiso.
 Seguir [Avisos web: despliegue y prueba](backend-alwaysdata/AVISOS_WEB_DESPLIEGUE.md).
 No basta con ejecutar `git pull`: la web, los PHP y la configuración del servidor
 deben estar actualizados. Los avisos de Android/iOS conservan su implementación.
+
+## 9. Carga del historial de mensajes
+
+El historial muestra primero el texto y los datos de los últimos 100 mensajes,
+sin esperar fotos, audios o documentos. Descarga los adjuntos visibles de dos
+en dos y reutiliza los que ya tiene en memoria durante la sesión. En web, el
+sondeo de mensajes recibidos también evita transferir los archivos; los móviles
+conservan su recepción para el guardado automático de fotos.
+
+Durante la primera consulta aparece **Cargando mensajes…**. Si falla, se puede
+reintentar; el aviso **Sin mensajes** solo aparece después de una respuesta vacía.
+Los archivos que fallen tienen su propio reintento y conservan los permisos de
+la conversación y las eliminaciones privadas o para todos.
+
+Para aplicar esta mejora en Alwaysdata:
+
+1. Actualizar el repositorio con `git pull --ff-only origin main`.
+2. Subir **chat-sync.php** y **chat-receipts.php** de `backend-alwaysdata/` a
+   **/home/walkiet/www/**. Conservar `conexion.php` y los datos privados.
+3. Ejecutar `npm run build -- --base=/app/` y subir el **contenido** de `dist/`
+   a **/home/walkiet/www/app/**. Recargar la web con `⌘⇧R` o `Ctrl+Shift+R`.
+   Android/iOS reciben el cambio al actualizar su compilación.
+
+No requiere migraciones SQL, claves nuevas ni ejecutar Composer de nuevo.
+Con un PHP anterior, la app sigue admitiendo los archivos inline pero esa
+instalación no obtiene la reducción del tamaño inicial.
+
+Prueba local: preparar primero las fixtures de cuenta y preferencias; después,
+`CONTACTS_TEST_SOCKET=... php tests/fixtures/chat-history-mysql.php` crea
+`contacts_test_history` con 100 mensajes, una foto y 29 archivos de 256 KiB.
+Servir una copia privada del backend local en `127.0.0.1:8118` mediante
+`tests/fixtures/prepare-private-backend.php`, con su DSN de pruebas. Ejecutar
+`HISTORY_TEST_BACKEND=http://127.0.0.1:8118 CONTACTS_TEST_SOCKET=... node --import tsx tests/chat-history-http.ts`;
+para la interfaz, `tests/chat-history-ui.mjs` usa la misma URL, Playwright y la
+web compilada en `ACCOUNT_UI_URL`. Estas pruebas no contactan proveedores de push.

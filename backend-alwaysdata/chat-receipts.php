@@ -1,18 +1,19 @@
 <?php
 require_once __DIR__.'/chat-actions.php';
 // Las entregas son acuses del dispositivo, nunca una inferencia de presencia.
-function chatMessageRows(PDO $db, $where, array $args, $limit = 100, $descending = true, $summary = false, array $knownMedia = [], $viewer = null) {
+function chatMessageRows(PDO $db, $where, array $args, $limit = 100, $descending = true, $summary = false, array $knownMedia = [], $viewer = null, $deferMedia = false) {
     $direction = $descending ? 'DESC' : 'ASC';
     $prefix=[];$joins='';$joinArgs=[];
     $fields=$summary ? 'm.id,m.sender_id,m.thread_id,m.created_at' : 'm.*';
-    if (!$summary && $knownMedia) {
-        $marks=implode(',',array_fill(0,count($knownMedia),'?'));
+    if (!$summary && ($knownMedia || $deferMedia)) {
+        $known=$knownMedia?'m.id IN ('.implode(',',array_fill(0,count($knownMedia),'?')).')':'0';
         // El cliente conserva los archivos inmutables de estos mensajes.
         // No volver a transferir megabytes para actualizar solo las palomitas.
         $fields="m.id,m.thread_id,m.sender_id,m.content,m.media_type,m.file_name,m.created_at,
-          CASE WHEN m.id IN ($marks) THEN NULL ELSE m.media_url END AS media_url,
-          (m.id IN ($marks) AND m.media_url IS NOT NULL) AS media_unchanged";
+          CASE WHEN $known OR ".($deferMedia?'1':'0')." THEN NULL ELSE m.media_url END AS media_url,
+          ($known AND m.media_url IS NOT NULL) AS media_unchanged";
         $prefix=array_merge($knownMedia,$knownMedia);
+        if($deferMedia){$fields.=",(NOT ($known) AND m.media_url IS NOT NULL) AS media_pending";$prefix=array_merge($prefix,$knownMedia);}
     }
     if(!$summary && chatActionsReady($db)) {
         $fields.=',a.reply_to_id,a.edited_at,a.deleted_at,a.forwarded,q.id AS reply_message_id,q.sender_id AS quote_sender_id,
@@ -51,6 +52,7 @@ function chatMessageDto(array $row, $zone, $timestampColumn, $owner) {
         'text'=>!empty($row['deleted_at'])?'Mensaje eliminado':$row['content'], 'mediaType'=>!empty($row['deleted_at'])?'text':$row['media_type'], 'mediaUrl'=>!empty($row['deleted_at'])?null:$row['media_url'],
         'fileName'=>!empty($row['deleted_at'])?null:$row['file_name'], 'created_at'=>$row['created_at'],
         'media_unchanged'=>empty($row['deleted_at'])&&!empty($row['media_unchanged']),
+        'mediaPending'=>empty($row['deleted_at'])&&!empty($row['media_pending']),
         'deleted'=>!empty($row['deleted_at']), 'editedAt'=>!empty($row['edited_at'])?str_replace(' ','T',$row['edited_at']).'Z':null,
         'forwarded'=>empty($row['deleted_at'])&&!empty($row['forwarded']), 'reply'=>empty($row['deleted_at'])?chatReplyDto($row):null,
         // Solo el remitente obtiene la confirmación de sus propios mensajes.

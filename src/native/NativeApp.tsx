@@ -26,6 +26,7 @@ import {createRegistrationApi, RegistrationApiError} from '../services/registrat
 import {VerificationCodeInput} from './profile/VerificationCodeInput';
 import { MessageReceipt, type MessageStatus } from './chat/MessageReceipt';
 import { useVisibleChatMessages } from './chat/useVisibleChatMessages';
+import { useChatMedia } from './chat/useChatMedia';
 import { useChatAcknowledgements } from './chat/useChatAcknowledgements';
 import {useVoiceNote} from './chat/voice/useVoiceNote';
 import {VoiceRecordButton} from './chat/voice/VoiceRecordButton';
@@ -213,6 +214,7 @@ export interface ChatMessage {
   clientId?: string;
   mediaType?: 'text' | 'image' | 'voice' | 'location' | 'document';
   mediaUrl?: string;
+  mediaPending?: boolean;
   fileName?: string;
   reply?: import('./chat/actions/messageTypes').ReplyPreview | null;
   editedAt?: string | null;
@@ -390,7 +392,7 @@ function NativeAppScreen() {
     newGroupName, setNewGroupName,
     selectedGroupMembers, setSelectedGroupMembers,
     createGroupError, setCreateGroupError,
-    chatApi, refreshChats, retryPending, chatSyncError, filteredConversations,
+    chatApi, refreshChats, retryPending, chatSyncError, filteredConversations, historyLoading, historyError, retryHistory,
     totalChatCount, groupsChatCount, directChatCount,
     handleStartDirectChat, handleCreateGroupChatSubmit, handleContactUpdated, changeChatThread,
     sendMediaMessage: sendRawMediaMessage, cancelPending, changeMessage, forwardMessage, toggleGroupMemberSelection,
@@ -436,6 +438,7 @@ function NativeAppScreen() {
   const chatScroll = useChatScroll(activeConversation?.id, activeConversation?.messages || []);
   const chatVisible=useVisibleChatMessages(activeConversation?.id,currentTab==='Chat'&&!!activeConversation&&!isNewChatModalOpen&&!isCreateGroupChatModalOpen&&!isLiveCameraModalOpen&&!viewedPhoto&&!actions.menuOpen&&!actions.forwarding&&!isSenderContactModalOpen);
   const incomingVisible=chatVisible.ids.filter(id=>activeConversation?.messages.some(message=>message.id===id&&!message.isSelf));
+  const chatMedia=useChatMedia(chatApi,activeConversation?.id,activeConversation?.messages||[],chatVisible.ids);
 
   const contactsDirectory = useContactsDirectory(serverUrl, currentUser ? { userId: currentUser.id, token: currentUser.authToken || '' } : null);
   const channelsDirectory = useChannelsDirectory(serverUrl, currentUser?.id || '', currentUser?.authToken || '');
@@ -1851,7 +1854,12 @@ const position =
                       avatar={peerAvatars[activeConversation.targetUserId||'']} createContact={contactsDirectory.create}
                       onDialogChange={setIsSenderContactModalOpen}
                       onSaved={contact=>{handleContactUpdated(contact);showTacticalToast('Contacto guardado en tu agenda.','success');}}/>}
-                  {activeConversation.messages.length === 0 ? (
+                  {historyError&&activeConversation.messages.length>0&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Reintentar historial" onPress={retryHistory}><Text style={{color:palette.accent,padding:12}}>{historyError} Reintentar</Text></TouchableOpacity>}
+                  {activeConversation.messages.length === 0 && (historyLoading||historyError) ? (
+                    <View style={styles.chatActiveEmptyWrap}>
+                      {historyLoading?<><ActivityIndicator color={palette.accent}/><Text style={styles.chatActiveEmptyTitle}>Cargando mensajes…</Text></>:<><Text style={styles.chatActiveEmptyTitle}>No se pudo cargar el historial</Text><Text style={styles.chatActiveEmptySubtitle}>{historyError}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel="Reintentar historial" onPress={retryHistory}><Text style={{color:palette.accent,padding:16,fontWeight:'700'}}>Reintentar</Text></TouchableOpacity></>}
+                    </View>
+                  ) : activeConversation.messages.length === 0 ? (
                     // Estado vacío limpio exacto a Imagen 1
                     <View style={styles.chatActiveEmptyWrap}>
                       <View style={styles.chatActiveEmptyIconBox}>
@@ -1873,7 +1881,9 @@ const position =
                         </Text>
                       </View>
 
-                      {activeConversation.messages.map((msg, index) => {
+                      {activeConversation.messages.map((message, index) => {
+                        const attachment=chatMedia.attachments.get(message.id);
+                        const msg={...message,mediaUrl:message.mediaUrl||(!message.deleted?attachment?.url:undefined)};
                         const isSelf = msg.isSelf;
                         return (
                           <React.Fragment key={msg.id}>
@@ -1904,7 +1914,7 @@ const position =
                               {msg.forwarded&&!msg.deleted&&<Text style={{fontSize:11,color:isSelf?'#ffd9e2':'#64748b',fontStyle:'italic',marginBottom:5}}>↪ Reenviado</Text>}
                               {msg.reply&&!msg.deleted&&<ReplyQuote reply={msg.reply} name={actions.quoteName(msg.reply.authorId,msg.reply.authorName)} isSelf={isSelf}/>}
                               {/* Renderizado multimedia dinámico */}
-                              {msg.deleted ? <Text style={[styles.chatBubbleText,isSelf?styles.chatBubbleTextSelf:styles.chatBubbleTextOther,{fontStyle:'italic',opacity:0.8}]}>Mensaje eliminado</Text> : msg.forwarded&&!msg.mediaUrl&&msg.mediaType!=='text' ? <Text style={[styles.chatBubbleText,isSelf?styles.chatBubbleTextSelf:styles.chatBubbleTextOther]}>{mediaLabel(msg.mediaType)} · Cargando…</Text> : msg.mediaType === 'image' && msg.mediaUrl ? (
+                              {msg.deleted ? <Text style={[styles.chatBubbleText,isSelf?styles.chatBubbleTextSelf:styles.chatBubbleTextOther,{fontStyle:'italic',opacity:0.8}]}>Mensaje eliminado</Text> : (msg.mediaPending||msg.forwarded)&&!msg.mediaUrl&&msg.mediaType!=='text' ? <TouchableOpacity disabled={!attachment?.error} accessibilityRole="button" accessibilityLabel={attachment?.error?'Reintentar archivo':undefined} onPress={()=>chatMedia.retry(msg.id)} style={msg.mediaType==='image'?{width:240,height:180,justifyContent:'center',padding:12}:undefined}><Text style={[styles.chatBubbleText,isSelf?styles.chatBubbleTextSelf:styles.chatBubbleTextOther]}>{mediaLabel(msg.mediaType)} · {attachment?.error?'Reintentar descarga':'Cargando…'}</Text>{!!msg.text&&<Text style={[styles.chatBubbleText,isSelf?styles.chatBubbleTextSelf:styles.chatBubbleTextOther]}>{msg.text}</Text>}</TouchableOpacity> : msg.mediaType === 'image' && msg.mediaUrl ? (
                                 <TouchableOpacity accessibilityRole="button" accessibilityLabel="Abrir imagen" activeOpacity={0.9}
                                   onPress={()=>{if(Date.now()>=actions.suppressPress.current)setViewedPhoto({id:msg.id,dataUrl:msg.mediaUrl!});}} style={styles.chatBubbleMediaImageWrap}>
                                   <Image source={{uri:msg.mediaUrl}} style={styles.chatBubbleMediaImage} resizeMode="cover" accessibilityLabel="Foto del chat"/>

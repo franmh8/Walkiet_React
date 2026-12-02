@@ -23,7 +23,9 @@ export function useChatAcknowledgements(api:Api|null, threadId:string|undefined,
       if(disposed||running||!receiving()||!api.supportsReceipts)return;
       running=true;
       try{
-        const incoming=await api.inbox();
+        // En web los avisos y acuses no necesitan descargar los archivos.
+        // Los móviles conservan la recepción para el guardado automático de fotos.
+        const incoming=await api.inbox(Platform.OS==='web');
         if(disposed||currentApi.current!==api||!receiving())return;
         receive.current?.(incoming);
         // La primera respuesta establece el historial pendiente, sin hacerlo sonar.

@@ -42,6 +42,7 @@ export interface ChatMessageDto extends ChatDateFields {
   sentAt?: string | null;
   mediaType?: 'text' | 'image' | 'voice' | 'location' | 'document';
   mediaUrl?: string | null;
+  mediaPending?: boolean;
   fileName?: string | null;
   reply?: ReplyPreview | null;
   deleted?: boolean;
@@ -108,7 +109,7 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || data?.success !== true) {
-        if (response.status === 404) throw new ChatApiError('Falta subir chat-sync.php al servidor Alwaysdata.',404);
+        if (response.status === 404) throw new ChatApiError(action==='message_media'?'El archivo ya no está disponible.':'Falta subir chat-sync.php al servidor Alwaysdata.',404);
         if (response.status === 401) throw new ChatApiError('Tu sesión venció. Cierra sesión y vuelve a entrar.',401);
         throw new ChatApiError(data?.message || `No se pudo sincronizar el chat (HTTP ${response.status}).`,response.status);
       }
@@ -160,10 +161,10 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
     async deleteMessage(threadId: string, id: string, scope: 'me'|'everyone'): Promise<{id:string}> {await this.requireMessageActions();return request('delete',{thread_id:threadId,message_id:id,scope},'POST');},
     get supportsReceipts() { return supportsReceipts; },
     get supportsIdempotentSend() { return supportsIdempotentSend; },
-    async inbox(): Promise<ChatMessageDto[]> {
+    async inbox(deferMedia = false): Promise<ChatMessageDto[]> {
       const known=new Map(mediaCache);
       const version=preferenceRevision;
-      const data=await request('inbox',known.size?{known_media:[...known.keys()].join(',')}:{});
+      const data=await request('inbox',{...(deferMedia?{media_mode:'deferred'}:{}),...(known.size?{known_media:[...known.keys()].join(',')}:{})});
       applyMutedThreads(data,version);
       return messages(data,known);
     },
@@ -194,10 +195,16 @@ export function createChatSyncApi(baseUrl: string, token: string, fetcher: typeo
       if(!applyMutedThreads(data,version)&&version===preferenceRevision){for(const thread of threads){if(thread.muted)mutedThreads.add(thread.id);else mutedThreads.delete(thread.id);}}
       return threads;
     },
-    async listMessages(threadId: string): Promise<ChatMessageDto[]> {
+    async listMessages(threadId: string, deferMedia = false): Promise<ChatMessageDto[]> {
       const known=new Map(mediaCache);
-      const data = await request<{ messages: ChatMessageDto[] }>('messages', { thread_id: threadId, ...(known.size?{known_media:[...known.keys()].join(',')}:{}) });
+      const data = await request<{ messages: ChatMessageDto[] }>('messages', { thread_id: threadId, ...(deferMedia?{media_mode:'deferred'}:{}), ...(known.size?{known_media:[...known.keys()].join(',')}:{}) });
       return messages(data,known);
+    },
+    async loadMessageMedia(threadId: string, messageId: string): Promise<ChatMessageDto> {
+      const data=await request('message_media',{thread_id:threadId,message_id:messageId});
+      const result=messages(data);
+      if(result.length!==1||result[0].id!==messageId||result[0].thread_id!==threadId)throw new Error('El servidor devolvió un archivo inválido.');
+      return result[0];
     },
     async startDirect(targetUserId: string): Promise<string> {
       const data = await request<{ thread_id: string }>('direct', { target_user_id: targetUserId }, 'POST');

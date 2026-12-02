@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import mysql from 'mysql2/promise';
+import {createChatSyncApi} from '../src/services/chatSyncApi';
+const base=process.env.HISTORY_TEST_BACKEND,socket=process.env.CONTACTS_TEST_SOCKET;
+if(base!=='http://127.0.0.1:8118'||!socket)throw Error('Usa únicamente contacts_test_history local.');
+const db=await mysql.createConnection({socketPath:socket,user:'root',database:'contacts_test_history'});
+const id=(n:number)=>'cm-'+n.toString(16).padStart(32,'0');
+const get=async(action:string,fields:Record<string,string>={},token='a'.repeat(64))=>fetch(base+'/chat-sync.php?'+new URLSearchParams({action,...fields}),{headers:{Authorization:'Bearer '+token}});
+try{
+ const old=await (await get('messages',{thread_id:'history-full'})).text();
+ const response=await get('messages',{thread_id:'history-full',media_mode:'deferred'});assert.equal(response.status,200);
+ const light=await response.text(),data=JSON.parse(light);
+ assert.equal(data.messages.length,100);assert.equal(data.messages[0].text,'Mensaje de prueba 0');assert.equal(data.messages.at(-1).text,'Mensaje de prueba 99');
+ assert.equal(data.messages.filter((m:any)=>m.mediaPending).length,30);
+ assert.ok(data.messages.every((m:any)=>!m.mediaUrl));assert.ok(Buffer.byteLength(light)<Buffer.byteLength(old)/50);
+ const api=createChatSyncApi(base,'a'.repeat(64));
+ const metadata=await api.listMessages('history-full',true);assert.equal(metadata.at(-1)?.mediaPending,true);
+ const media=await api.loadMessageMedia('history-full',id(100));assert.ok(media.mediaUrl?.startsWith('data:application/pdf;base64,'));
+ const cached=await api.listMessages('history-full',true);assert.equal(cached.at(-1)?.mediaUrl,media.mediaUrl);assert.equal(cached.at(-1)?.mediaPending,false);
+ await db.query("UPDATE chat_thread_messages SET sender_id='history-b' WHERE id=?",[id(100)]);
+ const inbox=await createChatSyncApi(base,'a'.repeat(64)).inbox(true);
+ assert.equal(inbox.length,1);assert.equal(inbox[0].mediaPending,true);assert.ok(!inbox[0].mediaUrl,'El sondeo web tampoco descarga archivos antes de abrir el chat.');
+ assert.equal((await api.listMessages('history-empty',true)).length,0);
+ assert.equal((await get('message_media',{thread_id:'history-full',message_id:id(100)},'c'.repeat(64))).status,403);
+ assert.equal((await get('message_media',{thread_id:'history-empty',message_id:id(100)})).status,404);
+ assert.equal((await get('message_media',{thread_id:'history-full',message_id:id(100)},'')).status,401);
+ await db.query('INSERT INTO chat_message_hidden(message_id,user_id,hidden_at) VALUES(?,?,UTC_TIMESTAMP(6))',[id(99),'history-a']);
+ assert.equal((await get('message_media',{thread_id:'history-full',message_id:id(99)})).status,404);
+ const hidden=await api.listMessages('history-full',true);assert.ok(!hidden.some(m=>m.id===id(99)));
+ await db.query('INSERT INTO chat_message_annotations(message_id,reply_to_id,deleted_at) VALUES(?,NULL,UTC_TIMESTAMP(6))',[id(98)]);
+ const deleted=await api.loadMessageMedia('history-full',id(98));assert.equal(deleted.deleted,true);assert.equal(deleted.mediaUrl,null);assert.equal(deleted.mediaPending,false);
+ const legacy=createChatSyncApi(base,'a'.repeat(64),(async()=>new Response(JSON.stringify({success:true,messages:[{id:id(1),thread_id:'history-full',sender_id:'history-a',text:'PHP anterior',mediaType:'image',mediaUrl:'data:image/png;base64,YQ=='}]}),{status:200})) as typeof fetch);
+ assert.ok((await legacy.listMessages('history-full',true))[0].mediaUrl,'Compatible con PHP que aún devuelve adjuntos inline.');
+ console.log('OK historial PHP/MySQL: '+Buffer.byteLength(old)+' → '+Buffer.byteLength(light)+' bytes iniciales; 100 mensajes, adjuntos bajo demanda, caché y permisos de sesión/miembro/oculto/eliminado.');
+}finally{
+ await db.query('DELETE FROM chat_message_hidden WHERE user_id=?',['history-a']);
+ await db.query('DELETE FROM chat_message_annotations WHERE message_id=?',[id(98)]);
+ await db.query("UPDATE chat_thread_messages SET sender_id='history-a' WHERE id=?",[id(100)]);
+ await db.end();
+}
