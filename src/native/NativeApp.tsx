@@ -1234,7 +1234,7 @@ const position =
       <SafeAreaView style={styles.loginContainer}>
         <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
         <LoginFormLayout contentContainerStyle={styles.loginScrollContent}>
-            <View style={styles.loginCard}>
+            <View testID="login-card" style={styles.loginCard}>
               {/* C5i Emblem Logo */}
               <Image
                 source={typeof c5iLogoImg === 'string' ? { uri: c5iLogoImg } : c5iLogoImg}
@@ -3270,7 +3270,7 @@ const baseStyles = StyleSheet.create({
   },
   loginScrollContent: {
     flexGrow: 1,
-    justifyContent: 'flex-start',
+    justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: 24,
     paddingHorizontal: 16,
