@@ -1,13 +1,16 @@
 import {useEffect, useRef} from 'react';
+import {Platform} from 'react-native';
 import type {ChatMessageDto, createChatSyncApi} from '../../services/chatSyncApi';
 import {chatForeground} from './useChatOutbox';
 import {startChatPolling} from './chatPoller';
 import {watchChatWake} from './chatWake';
 type Api=ReturnType<typeof createChatSyncApi>;
-export function useChatAcknowledgements(api:Api|null, threadId:string|undefined, visibleIds:string[], readReceipts:boolean, onIncoming?: (messages: ChatMessageDto[]) => void, onNewIncoming?: (messages: ChatMessageDto[]) => void) {
+export function useChatAcknowledgements(api:Api|null, threadId:string|undefined, visibleIds:string[], readReceipts:boolean, onIncoming?: (messages: ChatMessageDto[]) => void, onNewIncoming?: (messages: ChatMessageDto[]) => void, backgroundWeb = false) {
   const receive=useRef(onIncoming);receive.current=onIncoming;
   const alert=useRef(onNewIncoming);alert.current=onNewIncoming;
   const currentApi=useRef(api);currentApi.current=api;
+  const background=useRef(backgroundWeb);background.current=backgroundWeb;
+  const receiving=()=>chatForeground()||(Platform.OS==='web'&&background.current);
   const visible=useRef(visibleIds);visible.current=visibleIds;
   // El visto privado se registra aunque las palomitas públicas estén desactivadas.
   // Recepción en cualquier pestaña de la app; el servidor solo marca después
@@ -17,11 +20,11 @@ export function useChatAcknowledgements(api:Api|null, threadId:string|undefined,
     let disposed=false,running=false,primed=false;
     const received=new Set<string>();
     const poll=async()=>{
-      if(disposed||running||!chatForeground()||!api.supportsReceipts)return;
+      if(disposed||running||!receiving()||!api.supportsReceipts)return;
       running=true;
       try{
         const incoming=await api.inbox();
-        if(disposed||currentApi.current!==api||!chatForeground())return;
+        if(disposed||currentApi.current!==api||!receiving())return;
         receive.current?.(incoming);
         // La primera respuesta establece el historial pendiente, sin hacerlo sonar.
         const fresh=incoming.filter(message=>!received.has(message.id));
@@ -31,10 +34,10 @@ export function useChatAcknowledgements(api:Api|null, threadId:string|undefined,
         primed=true;
         const groups=new Map<string,string[]>();
         for(const message of incoming)if(message.thread_id)groups.set(message.thread_id,[...(groups.get(message.thread_id)||[]),message.id]);
-        for(const [thread,ids] of groups){if(disposed||currentApi.current!==api||!chatForeground())break;await api.acknowledge(thread,ids);}
+        for(const [thread,ids] of groups){if(disposed||currentApi.current!==api||!receiving())break;await api.acknowledge(thread,ids);}
       }catch{return false;}finally{running=false;}
     };
-    const poller=startChatPolling(poll,chatForeground,1500),unwatch=watchChatWake(poller.wake);
+    const poller=startChatPolling(poll,receiving,1500),unwatch=watchChatWake(poller.wake);
     return()=>{disposed=true;poller.stop();unwatch();};
   },[api]);
   const key=visibleIds.join('|');

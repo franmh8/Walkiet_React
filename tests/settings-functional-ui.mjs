@@ -55,8 +55,10 @@ try{
   assert.equal(await page.getByLabel('Probar sonido de mensaje',{exact:true}).isDisabled(),true);
   assert.equal(await page.getByLabel('Probar Roger Beep',{exact:true}).isDisabled(),true);
   await page.getByLabel('PTT Alternar',{exact:true}).click();await waitSaved({pttMode:'toggle'});
-  await page.getByLabel('Activar notificaciones',{exact:true}).click();await waitSaved({backgroundNotifications:true});
-  await page.getByLabel('Activar notificaciones',{exact:true}).click();await waitSaved({backgroundNotifications:false});
+  await page.route('**/chat-web-push.php',route=>route.fulfill({status:503,headers:{'Access-Control-Allow-Origin':'*'},json:{success:false,message:'Falta configurar los avisos web.'}}));
+  await page.getByLabel('Activar notificaciones',{exact:true}).click();await page.getByText('Falta configurar los avisos web.',{exact:true}).waitFor();
+  assert.equal((await saved()).backgroundNotifications,false);assert.equal(await page.getByLabel('Activar notificaciones',{exact:true}).isChecked(),false);
+  await page.unroute('**/chat-web-push.php');
   await page.reload();await page.getByText('Perfil',{exact:true}).click();await page.getByLabel('Configuración y ajustes',{exact:true}).click();
   await theme('rgb(15, 23, 42)');
   const prefs=await saved();assert.equal(prefs.pttMode,'toggle');assert.equal(prefs.readReceipts,false);assert.equal(prefs.autoSavePhotos,false);

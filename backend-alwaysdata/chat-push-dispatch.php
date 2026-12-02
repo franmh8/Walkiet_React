@@ -28,7 +28,13 @@ function walkietChatPushMessages(PDO $pdo, string $threadId, string $senderId): 
   return $messages;
 }
 
-function walkietSendChatPush(PDO $pdo, string $threadId, string $senderId): void {
+function walkietSendChatPush(PDO $pdo, string $threadId, string $senderId, string $messageId = ''): void {
+  // Web Push es independiente de Expo y se filtra por sesión y preferencias.
+  if (is_file(__DIR__.'/chat-web-push-handler.php')) {
+    require_once __DIR__.'/chat-web-push-handler.php';
+    try { walkietSendWebChatPush($pdo,$threadId,$senderId,$messageId); }
+    catch (Throwable $error) { error_log('[web-push] No se pudo procesar el aviso.'); }
+  }
   if (!function_exists('curl_init')) {
     error_log('[chat-push] La extensión cURL no está habilitada.');
     return;
@@ -67,7 +73,7 @@ function walkietRespondSavedWithPush(PDO $pdo, array $response, string $threadId
   header('Cache-Control: no-store');
   echo json_encode($response, JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
   if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
-  try { walkietSendChatPush($pdo, $threadId, $senderId); }
+  try { walkietSendChatPush($pdo, $threadId, $senderId,(string)($response['id']??'')); }
   catch (Throwable $e) { error_log('[chat-push] '.$e->getMessage()); }
   exit;
 }

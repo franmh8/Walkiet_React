@@ -1,0 +1,34 @@
+<?php
+require_once __DIR__.'/../backend-alwaysdata/chat-web-push-handler.php';
+require_once __DIR__.'/../backend-alwaysdata/vendor/autoload.php';
+$socket=getenv('CONTACTS_TEST_SOCKET');if(!$socket)throw new RuntimeException('Socket de pruebas requerido.');
+$db=new PDO('mysql:unix_socket='.$socket.';dbname=contacts_test_web_push;charset=utf8mb4','root','',[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+function checkWeb($ok,$message){if(!$ok)throw new RuntimeException($message);}
+$config=chatWebPushConfig();
+$ec=openssl_pkey_new(['curve_name'=>'prime256v1','private_key_type'=>OPENSSL_KEYTYPE_EC]);$details=openssl_pkey_get_details($ec);
+$encode=fn($value)=>rtrim(strtr(base64_encode($value),'+/','-_'),'=');
+$keys=['p256dh'=>$encode("\x04".$details['ec']['x'].$details['ec']['y']),'auth'=>$encode(random_bytes(16))];
+$subscription=['endpoint'=>'https://fcm.googleapis.com/fcm/send/synthetic-dispatch','keys'=>$keys];
+$db->exec("DELETE FROM chat_web_push_subscriptions;UPDATE user_settings SET push_notifications=1;UPDATE auth_sessions SET expires_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY)");
+handleChatWebPush($db,['action'=>'register','server'=>'http://127.0.0.1:8117','subscription'=>$subscription],'web-a',str_repeat('a',64));
+$db->exec(file_get_contents(__DIR__.'/../backend-alwaysdata/migrations/015_chat_web_push.sql'));
+checkWeb(count(chatWebPushRecipients($db,'web-group','web-b'))===1,'El integrante recibe avisos de grupo.');
+checkWeb(count(chatWebPushRecipients($db,'web-direct','web-b'))===1,'El chat individual genera avisos.');
+checkWeb(chatWebPushRecipients($db,'web-group','web-a')===[],'El remitente no se avisa a sí mismo.');
+$db->exec("INSERT INTO chat_thread_preferences(thread_id,user_id,muted) VALUES('web-group','web-a',1) ON DUPLICATE KEY UPDATE muted=1");
+checkWeb(chatWebPushRecipients($db,'web-group','web-b')===[],'Un grupo silenciado no produce push.');
+checkWeb(count(chatWebPushRecipients($db,'web-direct','web-b'))===1,'Silenciar un grupo no silencia otro chat.');
+$db->exec("UPDATE user_settings SET push_notifications=0 WHERE user_id='web-a'");checkWeb(chatWebPushRecipients($db,'web-direct','web-b')===[],'Desactivar avisos excluye al destinatario.');
+$db->exec("UPDATE user_settings SET push_notifications=1,channel_message_sounds=0 WHERE user_id='web-a'");
+$history=[];$mock=new \GuzzleHttp\Handler\MockHandler([new \GuzzleHttp\Psr7\Response(201),new \GuzzleHttp\Psr7\Response(410)]);$stack=\GuzzleHttp\HandlerStack::create($mock);$stack->push(\GuzzleHttp\Middleware::history($history));
+$push=new \Minishlink\WebPush\WebPush(['VAPID'=>$config],['TTL'=>300,'urgency'=>'high'],5,['handler'=>$stack]);
+walkietSendWebChatPush($db,'web-direct','web-b','web-message-1',$push);
+checkWeb(count($history)===1,'Un aviso produce una solicitud al proveedor simulado.');
+$request=$history[0]['request'];$payload=(string)$request->getBody();
+checkWeb($request->getHeaderLine('Content-Encoding')==='aes128gcm','El payload se cifra con AES128GCM.');
+checkWeb(strpos($request->getHeaderLine('Authorization'),'vapid t=')===0,'La solicitud usa VAPID.');
+checkWeb(strpos($payload,'web-message-1')===false&&strpos($payload,'web-a')===false,'El payload no viaja en claro.');
+checkWeb($request->getHeaderLine('TTL')==='300','El aviso tiene una caducidad acotada.');
+walkietSendWebChatPush($db,'web-direct','web-b','web-message-2',$push);
+checkWeb(!$db->query('SELECT 1 FROM chat_web_push_subscriptions')->fetchColumn(),'Un HTTP 410 elimina una suscripción vencida.');
+echo "OK despacho Web Push: grupos/directos, silencio, preferencias, payload cifrado, firma VAPID, TTL y baja al vencer; transporte HTTP simulado sin envíos externos.\n";
