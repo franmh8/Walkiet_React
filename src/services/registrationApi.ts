@@ -1,6 +1,7 @@
 import type {User} from '../types';
 
-export type RegistrationData = {name: string; phone_number: string; correo: string; password: string; challenge_id: string; code: string};
+export type RegistrationAccess = {account_type?:'user'|'admin';invitation_code?:string};
+export type RegistrationData = {name: string; phone_number: string; correo: string; password: string; challenge_id: string; code: string}&RegistrationAccess;
 export class RegistrationApiError extends Error {
   constructor(message: string, public status: number, public retryAfter = 0) { super(message); }
 }
@@ -20,13 +21,15 @@ export function createRegistrationApi(server: string, fetcher: typeof fetch = fe
     } finally { clearTimeout(timer); }
   }
   return {
-    sendCode: async (email: string, phone_number: string): Promise<{challenge_id: string; resend_after: number}> => {
-      const value=await request('request',{email:email.trim().toLowerCase(),phone_number});
+    sendCode: async (email: string, phone_number: string, access:RegistrationAccess={}): Promise<{challenge_id: string; resend_after: number}> => {
+      const value=await request('request',{email:email.trim().toLowerCase(),phone_number,...access});
+      if(access.account_type==='admin'&&value.account_type!=='admin')throw new RegistrationApiError('Actualiza los PHP de registro y la migración 016 antes de registrar administradores.',503);
       if (typeof value.challenge_id!=='string' || !/^[a-f0-9]{64}$/.test(value.challenge_id)) throw new Error('El servidor no confirmó el envío del correo.');
       return {challenge_id:value.challenge_id,resend_after:Number(value.resend_after)||60};
     },
     complete: async (data: RegistrationData): Promise<User> => {
       const value=await request('complete',{...data,correo:data.correo.trim().toLowerCase()});
+      if(data.account_type==='admin'&&value.account_type!=='admin')throw new RegistrationApiError('El servidor no confirmó los permisos de administrador. Contacta al responsable del sistema.',503);
       if (!value.user?.id) throw new Error('El servidor no confirmó la creación de tu cuenta.');
       return value.user;
     },

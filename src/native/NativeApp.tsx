@@ -275,6 +275,8 @@ function NativeAppScreen() {
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regAccountType,setRegAccountType]=useState<'user'|'admin'>('user');
+  const [regInvitation,setRegInvitation]=useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regShowPassword, setRegShowPassword] = useState(false);
@@ -683,6 +685,7 @@ function NativeAppScreen() {
   };
 
   const openRegisterModal = () => {
+    setRegAccountType('user');setRegInvitation('');
     setRegisterStep('form');
     setRegName('');
     setRegPhone('');
@@ -746,6 +749,9 @@ function NativeAppScreen() {
       return;
     }
 
+    if(regAccountType==='admin'&&!/^[a-f0-9]{64}$/i.test(regInvitation.trim())){
+      setRegGeneralError('Pega el código de invitación que recibiste para este correo.');return;
+    }
     await sendRegistrationCode();
   };
 
@@ -766,7 +772,7 @@ function NativeAppScreen() {
 
   const sendRegistrationCode = () => runRegistration(async()=>{
     const version=registrationGeneration.current;
-    const result=await createRegistrationApi(serverUrl).sendCode(regEmail,regPhone.replace(/\D/g,''));
+    const result=await createRegistrationApi(serverUrl).sendCode(regEmail,regPhone.replace(/\D/g,''),{account_type:regAccountType,...(regAccountType==='admin'?{invitation_code:regInvitation.trim()}:{})});
     if (version!==registrationGeneration.current) return;
     setRegChallenge(result.challenge_id); setRegCode(''); setRegResendTimer(result.resend_after); setRegisterStep('email_verification');
   });
@@ -778,13 +784,13 @@ function NativeAppScreen() {
     void runRegistration(async()=>{
       const version=registrationGeneration.current;
       const cleanPhone=regPhone.replace(/\D/g,'');
-      await createRegistrationApi(serverUrl).complete({name:regName.trim(),phone_number:cleanPhone,correo:regEmail,password:regPassword,challenge_id:regChallenge,code:regCode});
+      await createRegistrationApi(serverUrl).complete({name:regName.trim(),phone_number:cleanPhone,correo:regEmail,password:regPassword,challenge_id:regChallenge,code:regCode,account_type:regAccountType,...(regAccountType==='admin'?{invitation_code:regInvitation.trim()}:{})});
       if (version!==registrationGeneration.current) return;
       setRegCode(''); setRegChallenge(''); setRegisterStep('success');
       registrationSuccessTimer.current=setTimeout(()=>{
         setIdentifier(cleanPhone); setPassword('');
         setSuccessMessage('¡Registro completado! Tu correo quedó verificado. Ya puedes iniciar sesión.');
-        setRegisterVisible(false); setRegPassword(''); setRegConfirmPassword('');
+        setRegisterVisible(false); setRegPassword(''); setRegConfirmPassword('');setRegInvitation('');
       },1300);
     });
   };
@@ -1438,6 +1444,22 @@ const position =
               {/* STEP 1: FORMULARIO PRINCIPAL */}
               {registerStep === 'form' && (
                 <View>
+                  <View style={styles.recoveryInputGroup}>
+                    <Text style={styles.recoveryInputLabel}>Tipo de cuenta</Text>
+                    <View accessibilityRole="radiogroup" accessibilityLabel="Tipo de cuenta" style={{flexDirection:'row',gap:10}}>
+                      {(['user','admin'] as const).map(type=><TouchableOpacity key={type} accessibilityRole="radio" aria-checked={regAccountType===type} accessibilityState={{checked:regAccountType===type}} accessibilityLabel={type==='admin'?'Administrador':'Usuario'} disabled={isRegistering}
+                        onPress={()=>{setRegAccountType(type);setRegInvitation('');setRegGeneralError(null);}}
+                        style={{flex:1,padding:12,borderRadius:12,borderWidth:1,borderColor:regAccountType===type?palette.accent:palette.border,backgroundColor:regAccountType===type?palette.input:palette.card}}>
+                        <Text style={{color:regAccountType===type?palette.accent:palette.text,fontWeight:'700',textAlign:'center'}}>{type==='admin'?'Administrador':'Usuario'}</Text>
+                      </TouchableOpacity>)}
+                    </View>
+                  </View>
+                  {regAccountType==='admin'&&<View style={styles.recoveryInputGroup}>
+                    <Text style={styles.recoveryInputLabel}>Invitación de administrador</Text>
+                    <Text style={{color:palette.muted,fontSize:12,marginBottom:8}}>Debe estar vinculada a tu correo.</Text>
+                    <View style={styles.recoveryInputBox}><TextInput accessibilityLabel="Código de invitación de administrador" editable={!isRegistering} style={styles.recoveryInput}
+                      value={regInvitation} onChangeText={value=>{setRegInvitation(value);setRegGeneralError(null);}} placeholder="Pega tu código de invitación" placeholderTextColor="#94a3b8" autoCapitalize="none" autoCorrect={false} autoComplete="off" maxLength={64}/></View>
+                  </View>}
                   {/* Campo 1: Nombre Completo */}
                   <View style={styles.recoveryInputGroup}>
                     <Text style={styles.recoveryInputLabel}>Nombre completo</Text>

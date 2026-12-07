@@ -86,7 +86,7 @@ function handleAccount(PDO $db, array $data, $owner, $token=null) {
         if ($action==='delete') {
             if (($data['confirmation'] ?? '')!=='ELIMINAR' || !verifyAccountPassword($data['password'] ?? null, $user)) throw new AccountRequestError(403, 'Confirma ELIMINAR y verifica tu contraseña actual.');
             $stmt=$db->prepare('SELECT id FROM channels WHERE created_by=? LIMIT 1 FOR UPDATE'); $stmt->execute([$owner]);
-            if ($stmt->fetchColumn()) throw new AccountRequestError(409, 'Antes de eliminar tu cuenta debes eliminar los grupos que administras. Los grupos de otras personas se conservan.');
+            if ($stmt->fetchColumn()) throw new AccountRequestError(409, 'Un administrador debe eliminar los canales que creaste antes de borrar tu cuenta.');
             // Mantener ptt_connections para que el worker expulse las conexiones revocadas.
             if (accountTableExists($db,'ptt_devices')) {
                 $db->prepare('DELETE FROM ptt_push_outbox WHERE token_hash IN (SELECT token_hash FROM ptt_devices WHERE user_id=?)')->execute([$owner]);

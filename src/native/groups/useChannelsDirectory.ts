@@ -5,7 +5,7 @@ import { createChannelsApi, ChannelsApiError, type Channel } from '../../service
 export function useChannelsDirectory(serverUrl: string, userId: string, token: string) {
   const scope = JSON.stringify([serverUrl, userId, token]);
   const api = useMemo(() => createChannelsApi(serverUrl, token), [serverUrl, token]);
-  const [state, setState] = useState<{ scope: string; channels: Channel[]; synced: boolean }>({ scope, channels: [], synced: false });
+  const [state, setState] = useState<{ scope: string; channels: Channel[]; synced: boolean; canManageChannels:boolean }>({ scope, channels: [], synced: false,canManageChannels:false });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false); const [writing, setWriting] = useState(false);
   const active = useRef(scope); active.current = scope;
@@ -22,14 +22,15 @@ export function useChannelsDirectory(serverUrl: string, userId: string, token: s
     setLoading(true);
     const promise = (async () => {
       try {
-        const channels = await api.list();
+        const {channels,canManageChannels} = await api.directory();
         if (mounted.current && active.current === scope && version === revision.current && request === sequence.current) {
-          setState({ scope, channels, synced: true }); setError(null);
+          setState({ scope, channels, synced: true,canManageChannels }); setError(null);
           return channels;
         }
       } catch (cause) {
         if (mounted.current && active.current === scope && version === revision.current && request === sequence.current) {
-          if (cause instanceof ChannelsApiError && cause.status === 401) setState({ scope, channels: [], synced: false });
+          if (cause instanceof ChannelsApiError && cause.status === 401) setState({ scope, channels: [], synced: false,canManageChannels:false });
+          else setState(old=>({...old,canManageChannels:false}));
           setError(cause instanceof Error ? cause.message : 'No se pudieron consultar tus grupos.');
         }
       } finally {
@@ -44,7 +45,7 @@ export function useChannelsDirectory(serverUrl: string, userId: string, token: s
   const latestRefresh = useRef(refresh); latestRefresh.current = refresh;
   useEffect(() => {
     ++revision.current; ++sequence.current;
-    setState({ scope, channels: [], synced: false }); setError(null); setLoading(false); setWriting(false);
+    setState({ scope, channels: [], synced: false,canManageChannels:false }); setError(null); setLoading(false); setWriting(false);
     if (!userId) return;
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 4000);
@@ -58,13 +59,16 @@ export function useChannelsDirectory(serverUrl: string, userId: string, token: s
       const result = await operation();
       if (!mounted.current || active.current !== scope) throw new Error('La sesión cambió durante la operación.');
       return result;
+    } catch(cause) {
+      if(mounted.current&&active.current===scope&&cause instanceof ChannelsApiError&&cause.status===403)setState(old=>({...old,canManageChannels:false}));
+      throw cause;
     } finally {
       if (mutationScope.current === scope) mutationScope.current = null;
       if (mounted.current && active.current === scope) { setWriting(false); void latestRefresh.current(); }
     }
   }, [scope, userId]);
   const add = useCallback((channel: Channel) => {
-    if (mounted.current && active.current === scope) setState(previous => ({ scope, synced: true,
+    if (mounted.current && active.current === scope) setState(previous => ({ scope, synced: true,canManageChannels:previous.scope===scope&&previous.canManageChannels,
       channels: [channel, ...(previous.scope === scope ? previous.channels.filter(c => c.id !== channel.id) : [])] }));
     return channel;
   }, [scope]);
@@ -72,6 +76,7 @@ export function useChannelsDirectory(serverUrl: string, userId: string, token: s
     if (mounted.current && active.current === scope) setState(previous => ({ ...previous, channels: previous.channels.filter(c => c.id !== id) }));
   }, [scope]);
   return { scope, api, channels: state.scope === scope ? state.channels : [], synced: state.scope === scope && state.synced,
+    canManageChannels:state.scope===scope&&state.synced&&state.canManageChannels,
     error, loading: loading || (!!userId && !(state.scope === scope && state.synced) && !error), writing, refresh,
     create: (name: string, pin: string) => mutate(async () => add(await api.create(name, pin))),
     join: (pin: string, id?: string) => mutate(async () => add(await api.join(pin, id))),

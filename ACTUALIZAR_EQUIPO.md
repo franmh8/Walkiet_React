@@ -249,3 +249,19 @@ Validación: `tests/login-layout-web.mjs` comprueba la página compilada en
 `tests/login-layout-native.mjs` comprueba las ramas iOS/Android con eventos y
 medidas nativas simulados, incluido `resize` sin `keyboardDidShow`. Estas pruebas
 no sustituyen una comprobación con el teclado de un teléfono físico.
+
+## 11. Administradores e invitaciones
+
+Solo los administradores pueden crear y eliminar canales. Todos pueden unirse
+por PIN/QR, sintonizar y salir. El permiso se verifica en PHP/Node con la sesión
+autenticada y se sincroniza en web, Android e iOS.
+
+El registro incluye **Usuario / Administrador**. Administrador exige una
+invitación privada vinculada al correo, de un solo uso y con vigencia de 72
+horas, además de verificar ese correo. La primera invitación se genera por SSH;
+no es necesario tener un administrador previo.
+
+Aplicar `016_channel_administrators.sql`, actualizar los PHP y el script de
+administración, y publicar la web/compilación móvil. Las cuentas existentes no
+reciben permisos automáticamente. Seguir los comandos y pasos de
+[Administradores de canales](backend-alwaysdata/ADMINISTRADORES_CANALES_DESPLIEGUE.md).

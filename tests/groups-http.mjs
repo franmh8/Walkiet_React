@@ -44,4 +44,4 @@ assert.equal((await request(a, 'delete', { id: channel.id })).status, 200);
 for (const token of [a, b, c]) assert.deepEqual((await request(token)).data.channels, []);
 assert.equal((await request(a, 'create', { name: 'Inválido', pin: '123' })).status, 400);
 assert.equal((await request(a, 'create', { name: '', pin: '1234' })).status, 400);
-console.log(`OK ${php ? 'PHP' : 'Node'}: lista privada vacía, creador real, tipo táctico, cuenta 1→2→1, uniones concurrentes idempotentes, PIN/QR validado, salida persistente y eliminación solo por creador.`);
+console.log(`OK ${php ? 'PHP' : 'Node'}: lista privada, creador autenticado administrador, cuenta 1→2→1, uniones concurrentes, PIN/QR, salida y eliminación restringida.`);

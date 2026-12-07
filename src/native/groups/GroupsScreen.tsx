@@ -1,6 +1,6 @@
 import { useAppTheme, useThemeStyles } from '../profile/AppTheme';
 import { DialogAction, TacticalDialog } from '../components/TacticalDialog';
-import React, { useState, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, Modal, KeyboardAvoidingView,
   TouchableWithoutFeedback, Keyboard, Platform, Clipboard, Image, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { RadioIcon, AlertTriangleIcon, LogInIcon, PlusIcon, SearchIcon, XIcon, UsersIcon,
@@ -36,6 +36,7 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
 
   // Modal: Crear Canal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  useEffect(()=>{if(!directory.canManageChannels)setIsCreateModalOpen(false);},[directory.canManageChannels]);
   const [createChannelName, setCreateChannelName] = useState('');
   const [createChannelPin, setCreateChannelPin] = useState('');
   const [createChannelError, setCreateChannelError] = useState<string | null>(null);
@@ -221,8 +222,8 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
                   <LogInIcon size={20} color="#334155" strokeWidth={2} />
                 </TouchableOpacity>
 
-                {/* Botón Crear Canal */}
-                <TouchableOpacity
+                {/* Permiso confirmado por el servidor, no por el perfil local. */}
+                {directory.canManageChannels&&<TouchableOpacity
                   style={styles.canalesHeaderCreateBtn}
                   onPress={() => {
                     setCreateChannelName('');
@@ -234,7 +235,7 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
                   accessibilityLabel="Crear un nuevo canal táctico"
                 >
                   <PlusIcon size={20} color="#ffffff" strokeWidth={2.4} />
-                </TouchableOpacity>
+                </TouchableOpacity>}
               </View>
             </View>
 
@@ -279,11 +280,11 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
                   </View>
                   <Text style={styles.canalesEmptyTitle}>{channelSearchText.trim() ? 'Sin resultados' : 'Sin ningún grupo registrado'}</Text>
                   <Text style={styles.canalesEmptySubtext}>
-                    {channelSearchText.trim() ? 'Prueba otro nombre o PIN.' : 'Crea un grupo o únete a uno existente mediante su PIN o QR.'}
+                    {channelSearchText.trim() ? 'Prueba otro nombre o PIN.' : directory.canManageChannels?'Crea un canal o únete con PIN o QR.':'Únete a un canal con su PIN o QR.'}
                   </Text>
 
                   <View style={styles.canalesEmptyButtonsRow}>
-                    <TouchableOpacity
+                    {directory.canManageChannels&&<TouchableOpacity
                       style={styles.canalesEmptyCreateBtn}
                       onPress={() => {
                         setCreateChannelName('');
@@ -295,7 +296,7 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
                     >
                       <PlusIcon size={16} color="#ffffff" strokeWidth={2.4} />
                       <Text style={styles.canalesEmptyCreateBtnText}>Crear Canal</Text>
-                    </TouchableOpacity>
+                    </TouchableOpacity>}
 
                     <TouchableOpacity
                       style={styles.canalesEmptyJoinBtn}
@@ -318,6 +319,7 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
                   return (
                     <View
                       key={ch.id}
+                      testID={`channel-${ch.id}`}
                       style={[
                         styles.canalesCard,
                         isSelected && styles.canalesCardSelected,
@@ -587,7 +589,7 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
 
       {/* 3. MODAL: CREAR CANAL TÁCTICO (SIMPLIFICADO: SOLO NOMBRE Y PIN) */}
       <Modal
-        visible={isCreateModalOpen}
+        visible={isCreateModalOpen&&directory.canManageChannels}
         animationType="fade"
         transparent
         onRequestClose={() => {
@@ -849,7 +851,7 @@ export function GroupsScreen({ directory, selectedChannel, onTune, onOpenPtt }: 
                     <Text style={styles.canalesLeaveBtnText}>Salir del Grupo</Text>
                   </TouchableOpacity>
 
-                  {configChannel?.isOwner && <TouchableOpacity
+                  {directory.canManageChannels && <TouchableOpacity
                     style={styles.canalesDeleteBtn}
                     disabled={directory.writing}
                     onPress={() => {

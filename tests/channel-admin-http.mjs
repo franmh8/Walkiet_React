@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import mysql from 'mysql2/promise';
+import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {readFileSync} from 'node:fs';
+const base=process.env.ADMIN_TEST_BACKEND,socket=process.env.CONTACTS_TEST_SOCKET,php=process.env.TEST_PHP;
+if(base!=='http://127.0.0.1:8120'||!socket?.startsWith('/tmp/')||!php)throw Error('Usa solo contacts_test_admin y su copia PHP local.');
+const db=await mysql.createConnection({socketPath:socket,user:'root',database:'contacts_test_admin',multipleStatements:true});
+const cli=async(action,identifier)=>{const {stdout}=await promisify(execFile)(php,['/tmp/walkiet-admin-backend/scripts/channel-admin.php',action,...(identifier?[identifier]:[])],{env:{...process.env,CONTACTS_TEST_DSN:`mysql:unix_socket=${socket};dbname=contacts_test_admin;charset=utf8mb4`,CONTACTS_TEST_USER:'root'}});return stdout;};
+const invite=async email=>(await cli('invite',email)).match(/^[a-f0-9]{64}$/m)?.[0];
+const post=async(path,data,token)=>{const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'text/plain',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});return {status:r.status,body:await r.json()};};
+const list=async(token)=>{const r=await fetch(base+'/channels.php',{headers:{Authorization:'Bearer '+token}});return {status:r.status,body:await r.json()};};
+const channel=(token,action,data={})=>post('/channels.php',{action,...data},token);
+const signup=(action,data)=>post('/registration.php',{action,...data});
+const a='a'.repeat(64),b='b'.repeat(64);
+const mail=async email=>(await(await fetch('http://127.0.0.1:8110/test/events')).json()).filter(m=>m.to===email).at(-1);
+const user=n=>({name:'Pruebas Registro',phone_number:'77100900'+n,correo:'admin-signup-'+n+'@example.test',password:'Synthetic-password-28!'});
+const clearRate=()=>db.query('DELETE FROM security_rate_limits');
+try{
+ assert.equal((await channel(null,'create',{name:'Sin sesión'})).status,401);
+ assert.equal((await list(a)).body.permissions.manage_channels,false);
+ assert.equal((await list(b)).body.permissions.manage_channels,false,'El puesto Administrador no concede permisos.');
+ for(const token of[a,b])assert.equal((await channel(token,'create',{name:'Falso admin',pin:'9221',is_admin:true,role:'admin',user_id:'admin-a'})).status,403);
+ assert.equal((await channel(b,'delete',{id:'old-user-channel'})).status,403,'Un creador antiguo normal tampoco puede eliminar canales.');
+ assert.equal((await fetch(base+'/scripts/channel-admin.php')).status,404,'No permite conceder permisos por HTTP.');
+ await assert.rejects(()=>cli('grant','cuenta-inexistente'));
+ await cli('grant','admin-a@example.test');await cli('grant','admin-a@example.test');
+ assert.equal((await list(a)).body.permissions.manage_channels,true);assert.equal(JSON.parse(await cli('list')).length,1);
+ const created=await channel(a,'create',{name:'Canal autorizado',pin:'9221',created_by:'admin-b'});assert.equal(created.status,200,JSON.stringify(created.body));assert.equal(created.body.channel.created_by,'admin-a');
+ const id=created.body.channel.id;
+ assert.equal((await channel(b,'join',{pin:'9221'})).status,200);assert.equal((await channel(b,'leave',{id})).status,200);
+ assert.equal((await channel(b,'delete',{id})).status,403);
+ await cli('revoke','admin-a');assert.equal((await list(a)).body.permissions.manage_channels,false);
+ assert.equal((await channel(a,'delete',{id})).status,403,'La misma sesión pierde el permiso al revocarlo.');
+ await cli('grant','admin-a');assert.equal((await channel(a,'delete',{id})).status,200);
+ assert.equal((await channel(a,'delete',{id:'old-user-channel'})).status,200,'Un admin puede gestionar un canal creado antes por otro usuario.');
+ await db.query('RENAME TABLE account_administrators TO account_administrators_test_backup');
+ try{assert.equal((await list(a)).body.permissions.manage_channels,false);assert.equal((await channel(a,'create',{name:'Sin migración'})).status,503);}
+ finally{await db.query('RENAME TABLE account_administrators_test_backup TO account_administrators');}
+
+ // Registrarse como Usuario ignora cualquier bandera de privilegio enviada por el cliente.
+ const normal=user('01'),ns=await signup('request',normal);assert.equal(ns.status,200);
+ const normalDone=await signup('complete',{...normal,challenge_id:ns.body.challenge_id,code:(await mail(normal.correo)).code,is_admin:true,role:'admin'});
+ assert.equal(normalDone.status,200);const [[n]]=await db.query('SELECT COUNT(*) n FROM account_administrators WHERE user_id=?',[normalDone.body.user.id]);assert.equal(Number(n.n),0);
+ const invited={...user('02'),account_type:'admin'};
+ await clearRate();assert.equal((await signup('request',invited)).status,403);
+ const code=await invite(invited.correo);assert.ok(code);
+ const [[stored]]=await db.query('SELECT token_hash FROM account_admin_invitations WHERE email=? AND revoked_at IS NULL',[invited.correo]);
+ assert.notEqual(stored.token_hash,code);assert.equal(stored.token_hash,createHash('sha256').update(code).digest('hex'));
+ await clearRate();assert.equal((await signup('request',{...user('03'),account_type:'admin',invitation_code:code})).status,403,'Ligada al correo.');
+ const sent=await signup('request',{...invited,invitation_code:code});assert.equal(sent.status,200,JSON.stringify(sent.body));assert.equal(sent.body.account_type,'admin');
+ const complete={...invited,invitation_code:code,challenge_id:sent.body.challenge_id,code:(await mail(invited.correo)).code};
+ assert.equal((await signup('complete',{...complete,code:'000000'})).status,400);
+ const [[unused]]=await db.query('SELECT used_at FROM account_admin_invitations WHERE token_hash=?',[stored.token_hash]);assert.equal(unused.used_at,null,'Un código de correo incorrecto no consume la invitación.');
+ const done=await Promise.all([signup('complete',complete),signup('complete',complete)]);assert.deepEqual(done.map(r=>r.status).sort(),[200,400]);
+ const success=done.find(r=>r.status===200);assert.equal(success.body.account_type,'admin');
+ const [[used]]=await db.query('SELECT used_by,used_at FROM account_admin_invitations WHERE token_hash=?',[stored.token_hash]);assert.equal(used.used_by,success.body.user.id);assert.ok(used.used_at);
+ const login=await post('/login.php',{identificador:invited.correo,password:invited.password});assert.equal(login.status,200);assert.equal((await list(login.body.token)).body.permissions.manage_channels,true);
+ await clearRate();assert.equal((await signup('request',{...user('04'),account_type:'admin',invitation_code:code})).status,403);
+ const expired={...user('05'),account_type:'admin'},expiredCode=await invite(expired.correo);
+ await db.query('UPDATE account_admin_invitations SET expires_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 SECOND) WHERE email=?',[expired.correo]);
+ await clearRate();assert.equal((await signup('request',{...expired,invitation_code:expiredCode})).status,403);
+ const revoked={...user('06'),account_type:'admin'},revokedCode=await invite(revoked.correo);
+ await clearRate();const rs=await signup('request',{...revoked,invitation_code:revokedCode});assert.equal(rs.status,200);
+ await cli('cancel',revoked.correo);
+ assert.equal((await signup('complete',{...revoked,invitation_code:revokedCode,challenge_id:rs.body.challenge_id,code:(await mail(revoked.correo)).code})).status,403,'Revocada antes de completar.');
+ const [[absent]]=await db.query('SELECT COUNT(*) n FROM users WHERE correo=?',[revoked.correo]);assert.equal(Number(absent.n),0,'El alta y los permisos son atómicos.');
+ const replacement=user('07'),old=await invite(replacement.correo),next=await invite(replacement.correo);assert.notEqual(old,next);
+ await clearRate();assert.equal((await signup('request',{...replacement,account_type:'admin',invitation_code:old})).status,403);
+ await clearRate();assert.equal((await signup('request',{...replacement,account_type:'admin',invitation_code:next})).status,200);
+ assert.equal((await signup('request',{...user('08'),account_type:'superadmin'})).status,422);
+ await db.query(readFileSync(new URL('../backend-alwaysdata/migrations/016_channel_administrators.sql',import.meta.url),'utf8'));
+ assert.equal((await list(a)).body.permissions.manage_channels,true,'Repetir la migración conserva permisos.');
+ console.log('OK PHP/MySQL: roles reales, rechazo de autoasignación y creador normal, altas/bajas en sesión activa, unión/salida, bootstrap CLI y HTTP bloqueado, invitación hasheada por correo/72h/uso único/cancelación/reemplazo, OTP y alta atómica.');
+}finally{await db.end();}
