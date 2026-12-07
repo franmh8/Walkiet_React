@@ -5,6 +5,15 @@ export class ChannelsRequestError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 const fail = (status: number, message: string): never => { throw new ChannelsRequestError(status, message); };
+async function administrationReady(db: Pool | PoolConnection) {
+  const [rows]=await db.execute<RowDataPacket[]>("SELECT 1 AS ready FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='account_administrators'");
+  return rows.length>0;
+}
+async function canManageChannels(db: Pool | PoolConnection, owner: string, lock=false) {
+  if(!await administrationReady(db))return false;
+  const [rows]=await db.execute<RowDataPacket[]>('SELECT user_id FROM account_administrators WHERE user_id=?'+(lock?' FOR UPDATE':''),[owner]);
+  return rows.length>0;
+}
 async function channelRows(db: Pool | PoolConnection, owner: string, id?: string) {
   const [rows] = await db.execute<RowDataPacket[]>(`SELECT c.id, c.name, c.access_code, c.is_private, c.created_by,
     (SELECT COUNT(DISTINCT m.user_id) FROM channel_members m WHERE m.channel_id = c.id) AS member_count
@@ -18,7 +27,7 @@ export async function channelsDirectory(pool: Pool, method: string, data: Record
   if (!owner) return fail(401, 'Tu sesión venció. Inicia sesión de nuevo para consultar tus grupos.');
   const action = method === 'GET' ? (query.action || 'list') : (data.action || (method === 'DELETE' ? 'delete' : 'create'));
   let id = String(data.id || query.id || '');
-  if (action === 'list' && method === 'GET') return { success: true, channels: await channelRows(pool, owner) };
+  if (action === 'list' && method === 'GET') return { success: true, channels: await channelRows(pool, owner), permissions:{manage_channels:await canManageChannels(pool,owner)} };
   if (action === 'members' && method === 'GET') {
     const channels = await channelRows(pool, owner, id);
     if (!channels.length) return fail(404, 'No perteneces a este grupo.');
@@ -32,6 +41,10 @@ export async function channelsDirectory(pool: Pool, method: string, data: Record
     await db.beginTransaction();
     const [account] = await db.execute<RowDataPacket[]>('SELECT id FROM users WHERE id=? FOR UPDATE', [owner]);
     if (!account.length) return fail(401, 'La cuenta ya no está disponible.');
+    if(['create','delete'].includes(action)){
+      if(!await administrationReady(db))return fail(503,'Ejecuta la migración 016 para configurar los administradores de canales.');
+      if(!await canManageChannels(db,owner,true))return fail(403,'Solo los administradores pueden crear o eliminar canales.');
+    }
     if (action === 'create') {
       const name = String(data.name || '').trim(); const requested = String(data.pin || '').trim();
       if (!name || [...name].length > 100) return fail(400, 'Ingresa un nombre de hasta 100 caracteres.');
@@ -64,7 +77,6 @@ export async function channelsDirectory(pool: Pool, method: string, data: Record
     } else {
       const [rows] = await db.execute<RowDataPacket[]>('SELECT created_by FROM channels WHERE id = ? FOR UPDATE', [id]);
       if (!rows.length) return fail(404, 'El grupo ya no existe.');
-      if (action === 'delete' && String(rows[0].created_by) !== owner) return fail(403, 'Solo el creador puede eliminar el grupo.');
       if (action === 'leave') await db.execute('DELETE FROM channel_members WHERE channel_id = ? AND user_id = ?', [id, owner]);
       else {
         await db.execute('DELETE FROM channel_members WHERE channel_id = ?', [id]);

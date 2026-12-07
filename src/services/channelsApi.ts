@@ -36,11 +36,15 @@ export function createChannelsApi(baseUrl: string, token: string, fetcher: typeo
       throw new Error('No se pudo contactar al servidor. Consulta tus grupos antes de reintentar.');
     } finally { clearTimeout(timer); }
   }
+  async function directory(): Promise<{channels:Channel[];canManageChannels:boolean}> {
+    const data=await request();
+    if(!Array.isArray(data.channels))throw new Error('El servidor devolvió una lista de grupos inválida.');
+    return {channels:data.channels.map(parseChannel),canManageChannels:data.permissions?.manage_channels===true};
+  }
   return {
+    directory,
     async list(): Promise<Channel[]> {
-      const data = await request();
-      if (!Array.isArray(data.channels)) throw new Error('El servidor devolvió una lista de grupos inválida.');
-      return data.channels.map(parseChannel);
+      return (await directory()).channels;
     },
     async create(name: string, pin: string): Promise<Channel> { return parseChannel((await request('create', { name: name.trim(), pin })).channel); },
     async join(pin: string, id?: string): Promise<Channel> { return parseChannel((await request('join', { pin, ...(id ? { id } : {}) })).channel); },

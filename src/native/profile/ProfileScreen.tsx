@@ -43,7 +43,7 @@ export function ProfileScreen({ account, user, notifications, serverUrl, onLogou
     <TacticalDialog visible={deleting} title="Eliminar tu cuenta" tone="danger"
       icon={<Feather name="trash-2" size={30} color={p.danger}/>} onClose={closeDelete} busy={account.busy} showClose closeLabel="Cerrar eliminación de cuenta">
       {deleting && <>
-        <Text style={s.description}>Se eliminarán tu cuenta, agenda privada, foto, preferencias y sesiones. La BD también puede eliminar tus mensajes vinculados a la cuenta. Saldrás de los grupos de otras personas. Primero debes eliminar los grupos que administras.</Text>
+        <Text style={s.description}>Se eliminarán tu cuenta, agenda privada, foto, preferencias y sesiones. Saldrás de tus grupos. Si creaste canales, un administrador debe eliminarlos primero.</Text>
         <Text style={s.description}>Confirma tu contraseña y escribe ELIMINAR. Esta acción es permanente.</Text>
         <TextInput accessibilityLabel="Contraseña para eliminar cuenta" placeholder="Contraseña actual" placeholderTextColor={p.muted}
           style={s.input} secureTextEntry value={password} onChangeText={setPassword} editable={!account.busy} autoCapitalize="none" />

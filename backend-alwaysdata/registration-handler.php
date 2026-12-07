@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__.'/security-handler.php';
 require_once __DIR__.'/security-mail.php';
+require_once __DIR__.'/channel-administration.php';
 
 function registrationIdentity(array $data) {
     $email=$data['email'] ?? $data['correo'] ?? '';
@@ -20,9 +21,13 @@ function handleRegistration(PDO $db,array $data,$ip,array $config) {
     $action=$data['action'] ?? '';
     if (!in_array($action,['request','complete'],true)) throw new SecurityRequestError(400,'Operación de registro no disponible.');
     [$email,$phone]=registrationIdentity($data);
+    $accountType=$data['account_type']??'user';
+    if(!in_array($accountType,['user','admin'],true))throw new SecurityRequestError(422,'Selecciona Usuario o Administrador.');
+    if($accountType==='admin'&&!channelInvitationsReady($db))throw new SecurityRequestError(503,'Actualiza el registro y ejecuta la migración 016 para usar invitaciones de administrador.');
     if ($action==='request') {
         securityRate($db,$config,[['registration-send-ip:'.$ip,20,3600],['registration-send-email:'.$email,5,3600],['registration-cooldown:'.$email,1,60]]);
         registrationCheckDuplicate($db,$email,$phone);
+        if($accountType==='admin'&&!channelAdminInvitation($db,$email,$data['invitation_code']??null))throw new SecurityRequestError(403,'La invitación no es válida para este correo, caducó o ya se usó.');
         $id=bin2hex(random_bytes(32)); $code=(string)random_int(100000,999999); $now=time();
         // Una fila por correo serializa reenvíos y altas; el reenvío reemplaza al código anterior.
         $db->prepare("INSERT INTO registration_email_challenges(email,id,phone_number,code_hash,status,attempts,created_at,expires_at) VALUES(?,?,?,?,'pending',0,?,?) ON DUPLICATE KEY UPDATE id=VALUES(id),phone_number=VALUES(phone_number),code_hash=VALUES(code_hash),status='pending',attempts=0,created_at=VALUES(created_at),expires_at=VALUES(expires_at)")
@@ -35,7 +40,7 @@ function handleRegistration(PDO $db,array $data,$ip,array $config) {
             error_log('Registration Mail: delivery_failed');
             throw new SecurityRequestError(503,'No se pudo enviar el correo. Intenta de nuevo más tarde.');
         }
-        return ['success'=>true,'challenge_id'=>$id,'resend_after'=>60,'expires_in'=>SECURITY_CODE_TTL_SECONDS,'message'=>'Enviamos un código a tu correo. Revisa también spam.'];
+        return ['success'=>true,'account_type'=>$accountType,'challenge_id'=>$id,'resend_after'=>60,'expires_in'=>SECURITY_CODE_TTL_SECONDS,'message'=>'Enviamos un código a tu correo. Revisa también spam.'];
     }
 
     $id=$data['challenge_id'] ?? ''; $code=$data['code'] ?? '';
@@ -52,14 +57,23 @@ function handleRegistration(PDO $db,array $data,$ip,array $config) {
             $db->commit(); throw new SecurityRequestError(400,'Código incorrecto. Revisa el correo e intenta nuevamente.');
         }
         registrationCheckDuplicate($db,$email,$phone);
+        $invitation=null;
+        if($accountType==='admin'){
+            $invitation=channelAdminInvitation($db,$email,$data['invitation_code']??null,true);
+            if(!$invitation)throw new SecurityRequestError(403,'La invitación no es válida para este correo, caducó o ya se usó.');
+        }
         $userId='u-'.substr(bin2hex(random_bytes(16)),0,13); $callsign='RADIO-'.substr($phone,-4); $name=trim($name);
         // Solo campos compartidos por el esquema publicado y el original; los demás usan sus defaults.
         $db->prepare("INSERT INTO users(id,phone_number,name,correo,callsign,unit,role,password_hash,status) VALUES(?,?,?,?,?,?,'Oficial Operativo',?,'offline')")
             ->execute([$userId,$phone,$name,$email,$callsign,'Sector Operativo Hidalgo',password_hash($password,PASSWORD_BCRYPT)]);
         $db->prepare('INSERT INTO user_settings(user_id) VALUES(?)')->execute([$userId]);
+        if($invitation){
+            $db->prepare('INSERT INTO account_administrators(user_id) VALUES(?)')->execute([$userId]);
+            $db->prepare('UPDATE account_admin_invitations SET used_at=UTC_TIMESTAMP(),used_by=? WHERE token_hash=?')->execute([$userId,$invitation]);
+        }
         $db->prepare("UPDATE registration_email_challenges SET status='used' WHERE id=?")->execute([$id]);
         $db->commit();
-        return ['success'=>true,'message'=>'Correo verificado. Tu cuenta está lista para iniciar sesión.','user'=>['id'=>$userId,'name'=>$name,'phone_number'=>$phone,'correo'=>$email,'callsign'=>$callsign,'badge'=>$callsign,'unit'=>'Sector Operativo Hidalgo','role'=>'Oficial Operativo','status'=>'offline']];
+        return ['success'=>true,'account_type'=>$accountType,'message'=>'Correo verificado. Tu cuenta está lista para iniciar sesión.','user'=>['id'=>$userId,'name'=>$name,'phone_number'=>$phone,'correo'=>$email,'callsign'=>$callsign,'badge'=>$callsign,'unit'=>'Sector Operativo Hidalgo','role'=>'Oficial Operativo','status'=>'offline']];
     } catch (Throwable $error) {
         if ($db->inTransaction()) $db->rollBack();
         if ($error instanceof PDOException && (int)($error->errorInfo[1] ?? 0)===1062) throw new SecurityRequestError(409,'El correo o teléfono ya está registrado.');

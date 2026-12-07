@@ -26,3 +26,6 @@ $db->exec("INSERT INTO user_settings(user_id,theme_mode,ptt_mode,push_notificati
 foreach(explode(';',$sql) as $statement) if(trim($statement)!=='') $db->exec($statement);
 if($db->query("SELECT theme_mode FROM user_settings WHERE user_id='account-a'")->fetchColumn()!=='light') throw new RuntimeException('Se perdió un ajuste anterior.');
 echo "Fixture contacts_test_account preparada con tres cuentas sintéticas y ajustes existentes conservados.\n";
+// La cuenta usada por las pruebas de creación de canales tiene autorización explícita.
+$adminSql=file_get_contents(__DIR__.'/../../backend-alwaysdata/migrations/016_channel_administrators.sql');$db->exec($adminSql);
+$db->exec("INSERT IGNORE INTO account_administrators(user_id) VALUES('account-a')");
